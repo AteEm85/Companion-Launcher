@@ -365,6 +365,8 @@ def build_args(cfg):
         args += ["--online", "--wait-for", "0", "--maxplayers", str(int(cfg.get("maxplayers") or 16))]   # the game's online lobbies: one host copy, your account
     elif cfg.get("private"):
         args.append("--private")          # only you and the bots: the game's own private lobby, not offered to friends
+        if int(cfg.get("extra_players") or 0) > 0:
+            args += ["--extra-players", str(int(cfg["extra_players"]))]     # (Bots + Ghosts: room for the ghosts too)
     if not cfg.get("bench", True):
         args.append("--no-bench")
     return args
@@ -1678,6 +1680,12 @@ class App(tk.Tk):
         self.gh_delay = tk.StringVar(value=str(gs.get("delay", "14")))
         self.gh_delay_ent = ttk.Entry(oc, textvariable=self.gh_delay, width=6)
         self.gh_delay_ent.grid(row=1, column=1, sticky="w", **pad)
+        # (4 Dec) the ghosts matching your skill
+        self.ghost_skill = tk.BooleanVar(value=bool(saved.get("ghost_skillmatch", True)))   # (5 Dec: on unless turned off - the 24/7 server runs it)
+        self.check(oc, "Match my skill", self.ghost_skill,
+                   "On by default. The ghosts watch how the real players are doing, from the first kill. If you're winning "
+                   "they play much tighter (better aim, quicker reactions, harder hits, back sooner, going after you first); "
+                   "if you're struggling they ease off. Recent kills count as much as the whole game.").grid(row=2, column=0, columnspan=2, sticky="w", **pad)
 
         # -- a game you host, with ghosts and no bots: its map, mode and limits are the Play tab's now. These boxes are the
         #    old Ghosts-tab game box, kept (never shown) because launch_ghost_game and the saved setups read them; play_launch
@@ -3438,7 +3446,7 @@ class App(tk.Tk):
             "friendly_fire": self.ff.get(), "wait_for_me": self.wait_me.get(), "screen_mode": self.screen_value, "screen_v2": True, "private": self.private.get(), "tnt_only": self.tnt_only.get(), "melee_only": self.melee_only.get(), "game_weapons": self.weapons_rule.get(), "difficulty": self.base_diff(),
             "zt_network": self.zt_net.get().strip(), "zt_ip": self.zt_ip.get().strip(),
             "zt_users": self.zt_users.get(), "red_bots": self.red_n.get(), "blue_bots": self.blue_n.get(),
-            "taunts": self.taunts.get(), "marshall_law": self.law.get(), "bench": self.bench.get(), "ghost_on": self.ghost_on.get(), "play_who": self.who.get(), "my_char": self.my_char.get(), "adv_open": bool(getattr(self, "adv_open", False)), "ghost_count": self.ghost_count.get(), "ghost_diff": self.ghost_diff_default, "ghost_rows": [{"char": self.ghost_char_saved(i), "diff": self.ghost_diff_saved(i)} for i in range(len(self.ghost_diff_w))], "ghost_charmode": self.ghost_charmode.get(), "ghost_diffmode": self.ghost_diffmode.get(), "ghost_wpn": self.ghost_wpn.get(), "ghost_game": {"map": self.gh_map.get(), "mode": self.gh_mode.get(), "frag": self.gh_frag.get(), "time": self.gh_time.get(), "delay": self.gh_delay.get(), "private": self.gh_private.get(), "red": self.gh_red.get(), "blue": self.gh_blue.get()}, "ghost_swim_snd": self.ghost_swim_snd.get(), "ghost_weapons": self.ghost_weapons.get(), "trim_memory": self.trim.get(), "window_mode": dict(WINDOW_MODES).get(self.wmode.get(), "hidden"),
+            "taunts": self.taunts.get(), "marshall_law": self.law.get(), "bench": self.bench.get(), "ghost_on": self.ghost_on.get(), "play_who": self.who.get(), "my_char": self.my_char.get(), "adv_open": bool(getattr(self, "adv_open", False)), "ghost_count": self.ghost_count.get(), "ghost_diff": self.ghost_diff_default, "ghost_rows": [{"char": self.ghost_char_saved(i), "diff": self.ghost_diff_saved(i)} for i in range(len(self.ghost_diff_w))], "ghost_charmode": self.ghost_charmode.get(), "ghost_diffmode": self.ghost_diffmode.get(), "ghost_wpn": self.ghost_wpn.get(), "ghost_game": {"map": self.gh_map.get(), "mode": self.gh_mode.get(), "frag": self.gh_frag.get(), "time": self.gh_time.get(), "delay": self.gh_delay.get(), "private": self.gh_private.get(), "red": self.gh_red.get(), "blue": self.gh_blue.get()}, "ghost_swim_snd": self.ghost_swim_snd.get(), "ghost_weapons": self.ghost_weapons.get(), "ghost_skillmatch": bool(self.ghost_skill.get()), "trim_memory": self.trim.get(), "window_mode": dict(WINDOW_MODES).get(self.wmode.get(), "hidden"),
             "size": self.size.get().strip(), "fps": self.fps.get().strip(),
             "bots": [{"name": b["name"].get(), "char": b["char"].get(), "beh": b["beh"].get(),
                       "team": b["team"].get(), "levels": [cb.get() for cb in b["weapons"]],
@@ -3780,6 +3788,11 @@ class App(tk.Tk):
             cfg["private"] = bool(self.private.get()) and not zerotier and not cfg.get("online")     # (a ZeroTier game is for friends)
             if cfg["private"]:
                 cfg["wait_users"] = 1 if cfg["wait_for_me"] else 0
+                try:                                        # (14 Dec: a private Bots + Ghosts game was full before the ghosts came)
+                    if self.who.get() == "Bots + Ghosts" and self.ghost_on.get():
+                        cfg["extra_players"] = max(1, min(MAX_GHOSTS, int(self.ghost_count.get())))
+                except (tk.TclError, ValueError, AttributeError):
+                    pass
             args = build_args(cfg)
         except ValueError:
             messagebox.showerror("Check the numbers", "Time limit, score limit and FPS must be whole numbers.")
@@ -4122,6 +4135,7 @@ class App(tk.Tk):
                 # the other ghosts' names (any game: their "players in the game" log leaves them out; Map Rotation's wait for a player too)
                 env["GHOST_PEERS"] = "|".join(re.escape(v) for v in names.values()) + r"|GhostBot_\d+|GhostLan\d+|GHOST[_ ].*"
                 env["GHOST_TAUNTS"] = "1" if self.taunts.get() else "0"   # (Game rules: Taunts after kills)
+                env["GHOST_SKILLMATCH"] = "1" if (getattr(self, "ghost_skill", None) is not None and self.ghost_skill.get()) else "0"
                 try:                                          # (prestige looks test: prestige_test_on.cmd; ghost 1 gold, 2 silver, 3 bronze ...)
                     tiers = json.loads((HERE / "state" / "prestige_test.json").read_text(encoding="utf-8")).get("tiers") or []
                     if tiers: env["GHOST_TIER"] = str(tiers[(n - 1) % len(tiers)])
@@ -4132,6 +4146,8 @@ class App(tk.Tk):
                 red_n = getattr(self, "ghost_red", None) if getattr(self, "ghost_hosted", False) else getattr(self, "both_red_ghosts", None)
                 if red_n is not None:
                     env["GHOST_TEAM"] = "red" if n <= red_n else "blue"
+                gm_ = (getattr(self, "ghost_game", None) or {}).get("mode") if getattr(self, "ghost_hosted", False) else (None if getattr(self, "rot_ghosts", False) else self.mode_value())
+                if gm_ in TEAM_MODES: env["GHOST_TEAMGAME"] = "1"      # (14 Dec: a team game - the ghosts pick a team even before the host's list says so)
                 if gen != getattr(self, "ghost_gen", gen) or self.cancel:
                     return                                     # stopped, or a newer start took over
                 if n == 1:
@@ -4199,10 +4215,11 @@ class App(tk.Tk):
         self.ghost_cfg = self.capture_ghost_cfg(self.base_diff())
         self.ghost_red = self.gh_split_red()        # team modes: the first this many ghosts pick Red, the rest Blue (None: the game evens out)
         # a private game: the game's own -private lobby (not listed), sized to you plus your ghosts so nobody else fits in
-        lobby = max(2, 1 + (self.ghost_cfg[1] if self.ghost_cfg[0] else 0)) if private else GHOST_HOST_PLAYERS
+        lobby = GHOST_HOST_PLAYERS                  # (14 Dec, the user: 16 players, private or not - a private one stays unlisted)
         if private: host["maxplayers"] = min(8, lobby)
         self.ghost_hosted, self.ghosts_started, self.cancel = True, False, False
         self.ghost_game = host
+        self.serve_mods(host["mode"], host["map"], private=private)   # (14 Dec: friends joining from the Online tab check their map files against yours)
         rcm = add_team_rcm(key) if host["mode"] == "team" else None
         if rcm: self.say(f"added Team Deathmatch to {key}.rcm for this game (removed again when it ends)")
         try:

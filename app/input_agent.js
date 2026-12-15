@@ -37,6 +37,7 @@ let lookSentThisFrame = false;
 let buttonMask = 0;               // mouse buttons we are holding (SDL_BUTTON_MASK bits)
 let windowID = 0;                 // learned from real window events
 let fakeFocus = false;            // swallow FOCUS_LOST so the game keeps treating input as focused
+let freezeUntil = 0;              // (Date.now() ms) the player's own input held back until then (freeze)
 let tauntRequests = [];           // g_taunt writes waiting for the main thread (see serviceTaunts)
 const tauntNames = {};
 let lobbyRequest = 0;             // lobby pick to make on the main thread (see serviceLobby), or 0
@@ -141,6 +142,11 @@ function poll(ev) {
     if (type >= 0x200 && type < 0x300) windowID = ev.add(16).readU32();
     if (type === EV.KEY_DOWN && stats.firstKeyHex === null) stats.firstKeyHex = hex(ev, 40);
     if (fakeFocus && type === EV.WINDOW_FOCUS_LOST) { stats.swallowedFocusLost++; continue; }
+    // (25 Nov, the user: the score screen held 5 s after a mission is won, so the "Loading the next mission" message is
+    //  seen) the player's own keys, buttons and typing are dropped until freezeUntil; the synthetic ones (follow.py's
+    //  Continue) still go through above
+    if (Date.now() < freezeUntil && (type === EV.KEY_DOWN || type === EV.KEY_UP || type === EV.TEXT_INPUT ||
+        type === EV.MOUSE_BUTTON_DOWN || type === EV.MOUSE_BUTTON_UP)) { stats.frozen = (stats.frozen || 0) + 1; continue; }
     return 1;
   }
 }
@@ -1033,6 +1039,8 @@ let probeOn = false;
 const probeSeen = new Set();
 rpc.exports = {
   probeText(on) { probeOn = !!on; return probeOn; },
+  // the player's own keys and mouse buttons held back for ms milliseconds (0: let them go now)
+  freeze(ms) { freezeUntil = ms > 0 ? Date.now() + Math.min(ms, 30000) : 0; return freezeUntil; },
   traceFormat() {
     try { return traceFormat(); } catch (e) { return { ok: false, reason: String(e) }; }
   },

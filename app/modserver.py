@@ -24,7 +24,7 @@ TOOLKIT_JSON = ("maps_data.json", "maps_extra.json", "mapbatch_assets.json", "te
                 # (25 Nov: a friend's every ghost quit at once - "No such file: ghostscript2.json". The ghost player's own data:)
                 "ghostscript.json", "ghostscript2.json", "respawn_templates.json", "throw_templates.json",
                 "jump_macros_hargrove.json", "jump_macros_town_2p.json")   # + the game's own sprite shaders (teamcolors.py)
-TOOLKIT_SKIP = ("online_settings", "launcher_settings", "bot_presets")
+TOOLKIT_SKIP = ("online_settings", "launcher_settings", "bot_presets", "discord_webhook")   # (discord_webhook.txt: private)
 TOOLKIT_DIRS = {"zombie": (".spx", ".wav", ".nwx", ".itm", ".json"), "sounds": (".wav",),     # the Horde's zombie skins and its music / sound effects,
                 "christmas": (".spx", ".wav", ".itm", ".nwx", ".pcx", ".hdx", ".atx", ".json"), "christmas/music": (".wav",)}   # the Christmas Horde's
 MUSIC = ("sounds", "horde_ambient.wav")                         # joiners play this themselves while in a Horde game
@@ -49,8 +49,7 @@ def _xmas_skip(n):
         return True                                              # walls flash (XFnn) now, so the plain name stays plain
     if u.startswith("XTT") or _re.match(r"XGR0[12][A-D]?\.", u):  # retired light copies (Thud Tower is XTU now, Granary XGS)
         return True
-    return bool(u.startswith(("XLT", "XLITE", "XMASLITE")) or _re.match(r"XMASL\d", u)
-                or u in ("SANCHEZ.NWX", "SANCHEZ.SPX"))      # (Santa is SANTA.NWX/.SPX now: Sanchez stays Sanchez)
+    return bool(u.startswith(("XLT", "XLITE", "XMASLITE")) or _re.match(r"XMASL\d", u))   # (SANCHEZ.NWX: ours, the headroom one)
 
 
 def _xmas_plain():
@@ -106,11 +105,11 @@ def mods():
             maps_ |= {str(m_["map"]).lower() for m_ in _ms.MISSIONS}
         except Exception:
             pass
-    if (mode == "dark" or INFO.get("melee") or xmas or hallow) and mp:   # Dark Mode / Melee Zombies: the map's swapped item lists (darkitems.py wrote them)
+    if (mode == "dark" or INFO.get("melee") or xmas or hallow or INFO.get("ladder")) and mp:   # (15 Dec: a ladder match's canteens too)   # Dark Mode / Melee Zombies: the map's swapped item lists (darkitems.py wrote them)
         items = [(os.path.join(GAME, n), n, "/f/map/" + n) for n in sorted(os.listdir(GAME))
                  if os.path.splitext(n)[0].lower() in maps_ and os.path.splitext(n)[1].lower() in ((".obt", ".obb", ".lvt", ".lvb", ".inf") if xmas else (".obt", ".obb"))]   # (.inf: a mission's locked / opened doors)
         if items:
-            out.append({"id": "items_" + mp, "title": ("Christmas trees and lights (%s)" if xmas else "Halloween props (%s)" if hallow else "Melee Zombies map items (%s)" if INFO.get("melee") else "Dark Mode map items (%s)") % INFO["map"], "items": items})
+            out.append({"id": "items_" + mp, "title": ("Christmas trees and lights (%s)" if xmas else "Ladder match items (%s)" if INFO.get("ladder") else "Halloween props (%s)" if hallow else "Melee Zombies map items (%s)" if INFO.get("melee") else "Dark Mode map items (%s)") % INFO["map"], "items": items})
     if mp and mp not in BUILTIN_MAPS or (mode in ("horde", "dark", "team") and mp == "town_2p"):   # Sanctuary: its Team Play .rcm
         items = []
         try:
@@ -299,7 +298,8 @@ def _discovery():
             if data.startswith(b"OUTLAWS?") and (ip.is_private or ip.is_loopback) and not INFO.get("private"):   # (a private game: no answer)
                 s.sendto(json.dumps({"name": socket.gethostname(), "mode": INFO["mode"], "map": INFO["map"], "port": PORT,
                                      "christmas": bool(INFO.get("christmas")), "melee": bool(INFO.get("melee")),
-                                     "bots": bots_now(), "mission": mission_now()}).encode(), a)
+                                     "bots": bots_now(), "mission": mission_now(),
+                                     "ladder": INFO.get("ladder"), "ladder_players": INFO.get("ladder_players") or []}).encode(), a)
         except OSError:
             time.sleep(1)
 
@@ -309,7 +309,7 @@ def _warm():
     except Exception: pass
 
 
-def start(mode="", map_key="", melee=False, humans_team=None, christmas=False, private=False):
+def start(mode="", map_key="", melee=False, humans_team=None, christmas=False, private=False, ladder=None, ladder_players=None):
     """Start (or update) the server; safe to call for every game. humans_team: the team friends' apps join (team games
     with the bots split unevenly), or None."""
     global _srv
@@ -317,6 +317,7 @@ def start(mode="", map_key="", melee=False, humans_team=None, christmas=False, p
     INFO["humans_team"] = humans_team if humans_team in ("red", "blue") else None
     INFO["christmas"] = bool(christmas) and INFO["mode"] == "horde"
     INFO["private"] = bool(private)                     # a private game: friends' apps aren't told it's here
+    INFO["ladder"] = ladder; INFO["ladder_players"] = list(ladder_players or [])     # (14 Dec: a ladder match - its number and the two players)
     STARTED[0] = time.time()
     try:
         os.makedirs(os.path.join(HERE, "state"), exist_ok=True)

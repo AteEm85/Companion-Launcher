@@ -85,8 +85,9 @@ def patch(b, neutral=False):
     neutral=True: keep the actors' own colours (no team tint at all).
     neutral='horde': the Survivors purple, the Horde keeps its own colours (the zombie skins).
     neutral='grinch': the Christmas Horde: the players (Grinches) green, the elves keep their own colours."""
-    if neutral == 'grinch_plain':                  # (the Co-op Missions: the Christmas team names, no tint on anyone - Mrs. Claus)
-        return _untint(b, ('S', 'H'))
+    if neutral in ('grinch_plain', 'grinch'):      # (the Co-op Missions: the Christmas team names, no tint on anyone - Mrs. Claus;
+        return _untint(b, ('S', 'H'))              #  25 Nov, the user: the Christmas Horde's Grinches not green either - the
+                                                   #  players are told apart by their Santa hats now)
     if neutral == 'grinch':
         coloured = _recolour(b, GRINCH)
         if coloured is None: return None

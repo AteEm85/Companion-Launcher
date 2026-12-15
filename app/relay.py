@@ -11,8 +11,12 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SETTINGS = HERE / "relay_settings.json"
-OUTBOX = HERE / "state" / "relay_outbox.jsonl"
+# (15 Dec) the ladder test (ladder_test.cmd): its own settings file and outbox, so the test server's names and keys never
+# mix with the real ones (OUTLAWS_RELAY_URL points at the test server, OUTLAWS_RELAY_SETTINGS at its settings)
+TEST = os.environ.get("OUTLAWS_RELAY_SETTINGS", "")
+DEFAULT_URL = "https://outlaws-rankings.outlaws-bots.workers.dev"
+SETTINGS = Path(TEST) if TEST else HERE / "relay_settings.json"
+OUTBOX = HERE / "state" / ("relay_outbox_test.jsonl" if TEST else "relay_outbox.jsonl")
 TIMEOUT = 8
 
 
@@ -22,6 +26,8 @@ def cfg():
     except (OSError, ValueError):
         c = {}
     c.setdefault("url", "")
+    if not c["url"]:                    # (15 Dec: a friend's Companion has no settings file: the ladder's own server)
+        c["url"] = DEFAULT_URL
     c.setdefault("keys", {})
     if os.environ.get("OUTLAWS_RELAY_URL"):
         c["url"] = os.environ["OUTLAWS_RELAY_URL"]
@@ -163,3 +169,89 @@ def leaderboard(map_key, limit=50):
 def xp_board(character, limit=50):
     st, r = _call("GET", f"/xp?character={urllib.parse.quote(character)}&limit={int(limit)}")
     return r if st == 200 and isinstance(r, list) else None
+
+
+# ---- the 1v1 ladder (14 Dec: relay/ladder.js) --------------------------------------------------------------------------------
+def ladder():
+    """the ladder as the server has it: {players, inactive, open, recent, log, maps, admins, rules, now}; None when unreachable"""
+    if not configured():
+        return None
+    st, r = _call("GET", "/ladder")
+    return r if st == 200 and isinstance(r, dict) else None
+
+
+def _ladder_post(path, player, **body):
+    """(ok, answer dict) for a ladder action under this PC's key for that name (the name is claimed first if it isn't yet)"""
+    if not configured():
+        return False, {"error": "the rankings server isn't set up on this PC (relay_settings.json)"}
+    if not key_for(player):
+        ok_, msg = claim(player)
+        if not ok_:
+            return False, {"error": f"couldn't claim the name {player}: {msg}"}
+    st, r = _call("POST", path, dict(body, player=player, key=key_for(player)))
+    _log(f"{path} {player} {body} -> {st} {r}")
+    return st == 200, r
+
+
+def ladder_join(player):
+    return _ladder_post("/ladder/join", player)
+
+
+def ladder_challenge(player, opponent, map_key):
+    return _ladder_post("/ladder/challenge", player, opponent=opponent, map=map_key)
+
+
+def ladder_respond(player, cid, accept):
+    return _ladder_post("/ladder/respond", player, id=int(cid), accept=bool(accept))
+
+
+def ladder_delay(player, cid, note=""):
+    return _ladder_post("/ladder/delay", player, id=int(cid), note=note)
+
+
+def ladder_report(player, cid, my_score, their_score, reached_limit, minutes):
+    return _ladder_post("/ladder/report", player, id=int(cid), my_score=int(my_score), their_score=int(their_score),
+                        reached_limit=bool(reached_limit), minutes=round(float(minutes), 1))
+
+
+def ladder_admin(player, action, cid, **extra):
+    return _ladder_post("/ladder/admin", player, action=action, id=int(cid), **extra)
+
+
+def ladder_invite(player, cid, addrs=(), cancel=False):
+    """(15 Dec) your game is up hosting ladder match cid at these addresses: the other player's launcher offers a Join button
+    (cancel=True takes it back)"""
+    return _ladder_post("/ladder/invite", player, id=int(cid), addrs=list(addrs), cancel=bool(cancel))
+
+
+def ladder_player(name):
+    """(15 Dec) a player's card: record, win %, the opponent played most, best and worst games (their score first), best rank;
+    None when the server can't be reached"""
+    if not configured():
+        return None
+    st, r = _call("GET", "/ladder/player?name=" + urllib.parse.quote(name))
+    return r if st == 200 and isinstance(r, dict) else None
+
+
+def ladder_staff(player, action, **extra):
+    """(15 Dec) the admin window: set_maps {maps}, remove / restore {name} and add_mod / remove_mod {name} (the last four the
+    owner only)"""
+    return _ladder_post("/ladder/staff", player, action=action, **extra)
+
+
+def ladder_issue(player, text, about="", challenge_id=None):
+    """(15 Dec) report a problem to the admin and moderators (a no-show ...); about: a player's name, challenge_id: your match"""
+    body = {"text": text, "about": about}
+    if challenge_id is not None:
+        body["challenge_id"] = int(challenge_id)
+    return _ladder_post("/ladder/issue", player, **body)
+
+
+def ladder_my_issues(player):
+    """your reports and the staff's answers"""
+    return _ladder_post("/ladder/my_issues", player)
+
+
+def ladder_veto(player, map_key):
+    """(15 Dec) your map veto: nobody can challenge you on it ("" = none)"""
+    return _ladder_post("/ladder/veto", player, map=map_key or "")
