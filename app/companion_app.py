@@ -316,26 +316,112 @@ def game_running():
         return True
 
 
+class UpdateWindow:
+    """(24 Dec, the user: "when the app is updating, bring up a pop up window similar to when you click Join Game from
+    lobby, that shows it's downloading the update and showing progress") over the app: what it's doing, a bar, MB so far"""
+    PARCH, INK, MUTED, RUST = "#f3e6c8", "#33241a", "#76583e", "#a8480f"
+
+    def __init__(self, app):
+        import tkinter as tk
+        from tkinter import ttk
+        self.app, self.cancelled = app, False
+        w = self.w = tk.Toplevel(app); w.title("Updating the Companion"); w.configure(bg=self.PARCH); w.resizable(False, False)
+        try: w.transient(app)
+        except Exception: pass
+        box = tk.Frame(w, bg=self.PARCH, padx=22, pady=16); box.pack(fill="both", expand=True)
+        tk.Label(box, text="Updating the Companion", bg=self.PARCH, fg=self.RUST, font=("Georgia", 15, "bold")).pack(anchor="w")
+        self.what = tk.StringVar(value="Checking for a new version...")
+        tk.Label(box, textvariable=self.what, bg=self.PARCH, fg=self.INK, font=("Segoe UI", 10), wraplength=420, justify="left").pack(anchor="w", pady=(8, 6))
+        self.bar = ttk.Progressbar(box, length=420, mode="indeterminate", maximum=100)
+        self.bar.pack(anchor="w"); self.bar.start(12)
+        self.size = tk.StringVar(value="")
+        tk.Label(box, textvariable=self.size, bg=self.PARCH, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 10))
+        self.btn = ttk.Button(box, text="Cancel", command=self.cancel); self.btn.pack(anchor="e")
+        w.protocol("WM_DELETE_WINDOW", self.cancel)
+        w.update_idletasks()
+        try:
+            x = app.winfo_rootx() + (app.winfo_width() - w.winfo_width()) // 2
+            y = app.winfo_rooty() + max(40, (app.winfo_height() - w.winfo_height()) // 3)
+            w.geometry(f"+{x}+{y}")
+        except Exception: pass
+        try: w.grab_set()
+        except Exception: pass
+
+    def ui(self, fn):
+        try: self.app.after(0, fn)
+        except Exception: pass
+
+    def say(self, text):
+        self.ui(lambda: self.w.winfo_exists() and self.what.set(text))
+
+    def progress(self, got, total):
+        def f():
+            if not self.w.winfo_exists(): return
+            if total:
+                if str(self.bar.cget("mode")) != "determinate":
+                    self.bar.stop(); self.bar.configure(mode="determinate")
+                self.bar["value"] = 100.0 * got / total
+                self.size.set(f"{got / 2**20:.1f} of {total / 2**20:.1f} MB  ({100.0 * got / total:.0f}%)")
+            else:
+                self.size.set(f"{got / 2**20:.1f} MB")
+        self.ui(f)
+
+    def done(self, text, ok=False):
+        """the end: the message stays, the button says Close"""
+        def f():
+            if not self.w.winfo_exists(): return
+            self.what.set(text); self.bar.stop()
+            if ok:
+                self.bar.configure(mode="determinate"); self.bar["value"] = 100
+            self.btn.configure(text="Close", command=self.close)
+        self.ui(f)
+
+    def cancel(self):
+        self.cancelled = True
+        self.close()
+
+    def close(self):
+        try:
+            self.w.grab_release(); self.w.destroy()
+        except Exception: pass
+
+
+def vtext(n):
+    return "%d.%02d" % divmod(int(n), 100)
+
+
 def update(app):
     """the Update button: a newer OutlawsCompanion.exe on GitHub (companion\\version.txt: "<version> <sha256>") is downloaded,
-    checked, swapped in once this copy has closed, and started"""
-    from tkinter import messagebox
+    checked, swapped in once this copy has closed, and started. A window shows how far it is (24 Dec)."""
     cfg = load()
+    win = UpdateWindow(app)
     def work():
+        new = None
         try:
             commit = gh_commit(cfg)
             num, sha = gh(cfg, "companion/version.txt", 30, commit=commit).read().decode().split()[:2]
             if int(num) <= VERSION:
-                app.after(0, lambda: messagebox.showinfo("Update", f"The Companion is up to date (version {VERSION}).")); return
+                win.done(f"The Companion is up to date (version {vtext(VERSION)})."); return
             if game_running():
-                app.after(0, lambda: messagebox.showinfo("Update", "A new version is ready: close the game first, then press Update again.")); return
+                win.done(f"Version {vtext(num)} is ready: close the game first, then press Update again."); return
             if not getattr(sys, "frozen", False):
-                app.after(0, lambda: messagebox.showinfo("Update", f"Version {num} is on GitHub (this copy runs from source).")); return
+                win.done(f"Version {vtext(num)} is on GitHub (this copy runs from source)."); return
             exe = sys.executable; new = exe + ".new"
+            win.say(f"Downloading version {vtext(num)}...")
             app.after(0, lambda: app.say(f"downloading Companion version {num}..."))
-            with gh(cfg, "companion/OutlawsCompanion.exe", 300, commit=commit) as r, open(new, "wb") as f: shutil.copyfileobj(r, f)
+            with gh(cfg, "companion/OutlawsCompanion.exe", 300, commit=commit) as r, open(new, "wb") as f:
+                total = int(r.headers.get("Content-Length") or 0)
+                got = 0
+                while True:
+                    if win.cancelled: raise RuntimeError("cancelled")
+                    chunk = r.read(256 * 1024)
+                    if not chunk: break
+                    f.write(chunk); got += len(chunk)
+                    win.progress(got, total)
+            win.say("Checking the download...")
             if sha256(new) != sha.lower():
-                os.remove(new); app.after(0, lambda: messagebox.showerror("Update", "The download was damaged; nothing changed. Try again.")); return
+                os.remove(new); win.done("The download was damaged; nothing changed. Try again."); return
+            if win.cancelled: raise RuntimeError("cancelled")
             bat = os.path.join(tempfile.gettempdir(), "outlaws_companion_update.cmd")
             lg = os.path.join(DATA, "update_log.txt")
             lines = ["@echo off", "set PYINSTALLER_RESET_ENVIRONMENT=1", "set n=0", ":wait"]
@@ -346,10 +432,15 @@ def update(app):
                       'explorer.exe "%s"' % exe, "goto end", ":failed", 'echo %%date%% %%time%% could not replace the app file>> "%s"' % lg,
                       'explorer.exe "%s"' % exe, ":end", 'del "%~f0"']
             with open(bat, "w") as f: f.write("\r\n".join(lines) + "\r\n")
+            win.done(f"Version {vtext(num)} is ready: the Companion restarts into it now...", ok=True)
             subprocess.Popen(["cmd", "/c", bat], creationflags=NO_WINDOW, env=clean_env())
-            app.after(500, app.destroy)
+            app.after(1500, app.destroy)
         except Exception as e:
-            app.after(0, lambda: messagebox.showerror("Update", f"Update failed: {e}"))
+            if new:
+                try: os.remove(new)
+                except OSError: pass
+            if not win.cancelled:
+                win.done(f"The update didn't work: {e}. Nothing changed; try again.")
     threading.Thread(target=work, daemon=True).start()
 
 
