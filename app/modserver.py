@@ -24,7 +24,7 @@ TOOLKIT_JSON = ("maps_data.json", "maps_extra.json", "mapbatch_assets.json", "te
                 # (25 Nov: a friend's every ghost quit at once - "No such file: ghostscript2.json". The ghost player's own data:)
                 "ghostscript.json", "ghostscript2.json", "respawn_templates.json", "throw_templates.json",
                 "jump_macros_hargrove.json", "jump_macros_town_2p.json")   # + the game's own sprite shaders (teamcolors.py)
-TOOLKIT_SKIP = ("online_settings", "launcher_settings", "bot_presets", "discord_webhook")   # (discord_webhook.txt: private)
+TOOLKIT_SKIP = ("online_settings", "launcher_settings", "bot_presets", "discord_webhook", "phone_notify", "ladder_notify")   # (discord_webhook.txt: private)
 TOOLKIT_DIRS = {"zombie": (".spx", ".wav", ".nwx", ".itm", ".json"), "sounds": (".wav",),     # the Horde's zombie skins and its music / sound effects,
                 "christmas": (".spx", ".wav", ".itm", ".nwx", ".pcx", ".hdx", ".atx", ".json"), "christmas/music": (".wav",)}   # the Christmas Horde's
 MUSIC = ("sounds", "horde_ambient.wav")                         # joiners play this themselves while in a Horde game
@@ -39,10 +39,24 @@ _cache = {}
 
 
 
+# (18 Dec, the user: players looked like the elves, and Sanchez big because of Santa - they should look like their normal
+# characters) the six characters' own sprite and model files (the Santa-hat copies, 25-26 Nov) are left out: the elves, Santa
+# and the bosses all wear looks of their own (ELFJAMES, santa.nwx, ...), so nothing else needs them
+PLAYER_LOOKS = {"MARY", "BOBGRAHM", "JAMES", "SANCHEZ", "DRDEATH", "TWOFEATH"}
+
+
+def player_look(n):
+    """one of the six characters' own .SPX / .NWX files"""
+    u = n.upper()
+    return u.rsplit(".", 1)[-1] in ("SPX", "NWX") and u.rsplit(".", 1)[0] in PLAYER_LOOKS
+
+
 def _xmas_skip(n):
     """Files in christmas\\ that are no longer used: the lit copies for outside walls only, the lights overlay, the bulb objects."""
     import re as _re
     u = n.upper()
+    if player_look(n):                                         # (18 Dec: players keep their own looks)
+        return True
     if _re.match(r"XL[HV]\d\d", u):                            # log-wall light copies: only the ones the maps use
         return u[:5] not in _xmas_used_lights()
     if u.endswith(".HDX") and u[:-4] + ".PCX" in _xmas_plain():  # old lit copies under the walls' own names: the

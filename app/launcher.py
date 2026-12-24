@@ -68,50 +68,121 @@ BOT_PRESETS = HERE / "bot_presets.json"
 PRESET_SLOTS = 10
 
 # ---- what the lists offer (edit here to add maps later) -------------------------------------------------------------
-MAPS = [("Buckshotville", "civpow2"), ("Dry Gulch", "drygulch"), ("The Fort", "fort"), ("The Granary", "granary"),
-        ("Hargrove's Pattern Repair", "hargrove"), ("Bunkers", "lilbatl"), ("Simms At Night", "mltsimms"), ("Orleans", "orleans"),
-        ("Thud Tower", "thudtowr"), ("Sanctuary", "town_2p"), ("Wilderness", "wilderns"),
-        ("The Dip (custom)", "TheDip1s"), ("Stone (custom)", "Stone")]      # (label, botctl --map value)
+_BASE_MAPS = [("Buckshotville", "civpow2"), ("Dry Gulch", "drygulch"), ("The Fort", "fort"), ("The Granary", "granary"),
+              ("Hargrove's Pattern Repair", "hargrove"), ("Bunkers", "lilbatl"), ("Simms At Night", "mltsimms"), ("Orleans", "orleans"),
+              ("Thud Tower", "thudtowr"), ("Sanctuary", "town_2p"), ("Wilderness", "wilderns"),
+              ("The Dip (custom)", "TheDip1s"), ("Stone (custom)", "Stone")]      # (label, botctl --map value)
 # The game modes each map has (from its .rcm file), by botctl --mode value.
 _STD = {"dm", "ctf", "chicken", "team"}
-MAP_MODES = {"civpow2": _STD, "drygulch": _STD, "fort": _STD, "granary": _STD, "hargrove": _STD, "lilbatl": {"dm", "chicken", "team"}, "mltsimms": _STD,
-             "orleans": _STD, "thudtowr": {"dm", "team"}, "town_2p": {"dm", "ctf", "chicken", "tag"}, "wilderns": _STD,
-             "TheDip1s": {"dm", "ctf", "chicken", "team"}, "Stone": {"dm", "ctf", "team"}}
+_BASE_MODES = {"civpow2": _STD, "drygulch": _STD, "fort": _STD, "granary": _STD, "hargrove": _STD, "lilbatl": {"dm", "chicken", "team"}, "mltsimms": _STD,
+               "orleans": _STD, "thudtowr": {"dm", "team"}, "town_2p": {"dm", "ctf", "chicken", "tag"}, "wilderns": _STD,
+               "TheDip1s": {"dm", "ctf", "chicken", "team"}, "Stone": {"dm", "ctf", "team"}}
 # Every other map comes from maps_data.json next to the launcher (written by mapscan.py, which reads each map's .rcm:
-# its name and game modes). Re-run mapscan.cmd after adding maps; no rebuild needed.
+# its name and game modes; the Maps tab adds the maps it installs). Re-run mapscan.cmd after adding maps; no rebuild needed.
 _LETTER_MODE = {"D": "dm", "M": "team", "C": "ctf", "T": "tag", "K": "chicken", "S": "doc"}
-try:
-    _have = {k for _, k in MAPS}
-    _extra = []
-    for _m in json.loads((HERE / "maps_data.json").read_text()):
-        _modes = {_LETTER_MODE[c] for c in _m.get("modes", "") if c in _LETTER_MODE}
-        if _m["key"] in MAP_MODES and _m["key"] in _have:
-            if _modes:
-                MAP_MODES[_m["key"]] = _modes              # the .rcm is the truth for the maps listed above too
-            continue
-        if _m.get("skip") or not _modes:
-            continue
-        MAP_MODES[_m["key"]] = _modes
-        _extra.append((_m["name"] + (" (custom)" if _m.get("kind") == "custom" else ""), _m["key"]))
-    MAPS = MAPS + sorted(_extra, key=lambda t: t[0].lower())
-except Exception:
-    pass
 # Standard maps (the ones that come with the game) and custom maps are kept apart: the Map box has a group box beside it.
 STANDARD_KEYS = {"civpow2", "drygulch", "fort", "granary", "hargrove", "lilbatl", "mltsimms", "orleans", "thudtowr",
                  "town_2p", "wilderns"}
-_std = [(l, k) for l, k in MAPS if k in STANDARD_KEYS]
-_cust, _seen = [], {l for l, _ in _std}
-for _l, _k in MAPS:
-    if _k in STANDARD_KEYS:
-        continue
-    _base = _l.replace(" (custom)", "").strip() or _k
-    _lab = _base if _base not in _seen else f"{_base} ({_k})"       # two maps with one name: tell them apart
-    _seen.add(_lab)
-    _cust.append((_lab, _k))
-_cust.sort(key=lambda t: t[0].lower())
-MAPS = _std + _cust
-MAP_GROUPS = {"Standard maps": [l for l, _ in _std], "Custom maps": [l for l, _ in _cust]}
-MAP_KEY = {l: k for l, k in MAPS}
+MAPS, MAP_MODES, MAP_GROUPS, MAP_KEY = [], {}, {"Standard maps": [], "Custom maps": []}, {}
+
+
+def load_map_lists():
+    """the map lists (MAPS, MAP_MODES, MAP_GROUPS, MAP_KEY) from the standard maps and maps_data.json. (23 Dec, the user: maps
+    just installed on the server didn't show in Map Rotation until the launcher was restarted: Refresh map list calls this
+    again.) Filled in place, so everything holding them sees the new lists."""
+    maps = list(_BASE_MAPS)
+    modes_ = {k: set(v) for k, v in _BASE_MODES.items()}
+    try:
+        _have = {k for _, k in maps}
+        _extra = []
+        for _m in json.loads((HERE / "maps_data.json").read_text()):
+            _modes = {_LETTER_MODE[c] for c in _m.get("modes", "") if c in _LETTER_MODE}
+            if _m["key"] in modes_ and _m["key"] in _have:
+                if _modes:
+                    modes_[_m["key"]] = _modes             # the .rcm is the truth for the maps listed above too
+                continue
+            if _m.get("skip") or not _modes:
+                continue
+            if _m["key"] in modes_: continue               # (listed twice)
+            modes_[_m["key"]] = _modes
+            _extra.append((_m["name"] + (" (custom)" if _m.get("kind") == "custom" else ""), _m["key"]))
+        maps = maps + sorted(_extra, key=lambda t: t[0].lower())
+    except Exception:
+        pass
+    _std = [(l, k) for l, k in maps if k in STANDARD_KEYS]
+    _cust, _seen = [], {l for l, _ in _std}
+    for _l, _k in maps:
+        if _k in STANDARD_KEYS:
+            continue
+        _base = _l.replace(" (custom)", "").strip() or _k
+        _lab = _base if _base not in _seen else f"{_base} ({_k})"       # two maps with one name: tell them apart
+        _seen.add(_lab)
+        _cust.append((_lab, _k))
+    _cust.sort(key=lambda t: t[0].lower())
+    MAPS[:] = _std + _cust
+    MAP_MODES.clear(); MAP_MODES.update(modes_)
+    MAP_GROUPS["Standard maps"][:] = [l for l, _ in _std]
+    MAP_GROUPS["Custom maps"][:] = [l for l, _ in _cust]
+    MAP_KEY.clear(); MAP_KEY.update({l: k for l, k in MAPS})
+
+
+def add_loose_maps():
+    """(23 Dec) maps put in the game folder by hand (a .lab with its .rcm) that maps_data.json doesn't list yet: read from
+    their .rcm (name, modes) and added to it. The number added."""
+    try:
+        data = json.loads((HERE / "maps_data.json").read_text())
+    except (OSError, ValueError):
+        data = []
+    have = {str(m.get("key", "")).lower() for m in data} | {k.lower() for _, k in _BASE_MAPS}
+    try:
+        labs = {p.stem.lower() for p in GAME_DIR.iterdir() if p.is_file() and p.suffix.lower() == ".lab"}
+        rcms = [p for p in GAME_DIR.iterdir() if p.is_file() and p.suffix.lower() == ".rcm"]
+    except OSError:
+        return 0
+    new = []
+    for p in rcms:
+        try:
+            text = p.read_bytes().decode("latin-1")
+        except OSError:
+            continue
+        lv = re.search(r"LEVEL:\s*(\S+)", text)
+        key = (lv.group(1) if lv else p.stem).strip()
+        if key.lower() in have or (key.lower() not in labs and p.stem.lower() not in labs): continue
+        nm = re.search(r"NAME:\s*(.+)", text); md = re.search(r"MODES:\s*(\w+)", text)
+        if not md: continue
+        new.append({"key": key, "name": nm.group(1).strip() if nm else key, "modes": md.group(1).upper(), "kind": "custom", "skip": False})
+        have.add(key.lower())
+    if new:
+        try: (HERE / "maps_data.json").write_text(json.dumps(data + new, indent=0))
+        except OSError: return 0
+    return len(new)
+
+
+load_map_lists()
+
+
+def installed_map_keys():
+    """(21 Dec, the user) the maps this PC can actually load: the standard maps, and each custom map whose .lab is in
+    the game folder (maps_data.json can list maps scanned on another PC or since removed)."""
+    try:
+        labs = {p.stem.lower() for p in GAME_DIR.iterdir() if p.is_file() and p.suffix.lower() == ".lab"}
+    except OSError:
+        labs = set()
+    return {k for _, k in MAPS if k in STANDARD_KEYS or k.lower() in labs}
+
+
+def crash_maps(keys):
+    """(23 Dec, the user) the maps among keys that can crash the game (maprisk.py: loops in their stacked rooms - Rust,
+    HNTcajun and Alamo crashed the 24/7 server's game with them); the rotation skips them. Read from the botctl folder."""
+    try:
+        import importlib.util
+        m = sys.modules.get("maprisk_disk")
+        if m is None:
+            spec = importlib.util.spec_from_file_location("maprisk_disk", str(HERE / "maprisk.py"))
+            m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); sys.modules["maprisk_disk"] = m
+        return {k for k in set(keys) if m.crashy(k)}
+    except Exception:
+        return set()
 
 
 # Maps whose .rcm lists no Team Deathmatch (Sanctuary): a Ghosts tab game in that mode puts a loose copy of the .rcm beside the
@@ -153,13 +224,27 @@ RANKED_LABELS = ["Repair", "Dry Gulch", "Bunkers"]
 TEAM_MODES = ("ctf", "team", "doc")                              # modes where red/blue matters
 # Ghost names by character (the user's lists, 11 Nov): each ghost gets one at random, no two alike in a match. Empty: the old names.
 GHOST_NAME_POOL = {
-    "sanchez": ["GHOST_WaRRioR", "GHOST_Legend", "GHOST_MRBO", "GHOST_Gampolero", "GHOST_Dotard"],
-    "bob": ["GHOST_Shifty", "GHOST_Dotard", "GHOST_WaRRioR"],
-    "james": ["GHOST_LadyOL", "GHOST_MissVic", "GHOST_Jim"],
-    "drdeath": ["GHOST_MissVic", "GHOST_Shifty", "GHOST_Dirty", "GHOST_Dingle", "GHOST_Legend"],
-    "twofeathers": ["GHOST_WaRRioR", "GHOST_Dotard", "GHOST_Shifty"],
-    "mary": ["GHOST_Dirty", "GHOST_Crow", "GHOST_Dingle", "GHOST_MRBO"],
+    # (17 Dec, the user: each name has its own personality now - netre/ghost.py PROFILES - and plays only its own character(s))
+    "sanchez": ["GHOST_WaRRioR", "GHOST_Legend", "GHOST_MRBO", "GHOST_Gampolero", "GHOST_Dotard", "GHOST_MissVic"],
+    "bob": ["GHOST_Shifty", "GHOST_Dotard"],
+    "james": ["GHOST_LadyOL", "GHOST_Jim"],
+    "drdeath": ["GHOST_Dingle"],
+    "twofeathers": ["GHOST_Shifty"],
+    "mary": ["GHOST_Dirty", "GHOST_Crow", "GHOST_MRBO"],
 }
+def random_ghost_chars(n_random, total, chiefs=0):
+    """(17 Dec, the user) n_random random characters for ghosts: at most one Chief (Two Feathers) when the game has 12 ghosts or fewer
+    (the number of ghost names), two above that; chiefs = Chiefs already picked by hand (a custom game's own picks: never limited)"""
+    keys = ["mary", "bob", "james", "drdeath", "sanchez", "twofeathers"]
+    cap = 1 if total <= 12 else 2
+    out = []
+    for _ in range(n_random):
+        k = random.choice([x for x in keys if x != "twofeathers" or chiefs < cap])
+        if k == "twofeathers": chiefs += 1
+        out.append(k)
+    return out
+
+
 CHARACTERS = [("Sanchez", "sanchez"), ("James Anderson", "james"), ("Two Feathers", "twofeathers"),
               ("Dr Death", "drdeath"), ("Bob", "bob"), ("Mary", "mary")]
 BEHAVIOURS = ["default", "sapper", "dynamiter", "dotard", "legend", "allrounder", "rifleman", "shotgunner",
@@ -243,6 +328,18 @@ def clean_name(text, fallback):
     text = "".join(c for c in text if c not in ":=\"'").strip()[:15]
     return text or fallback
 
+
+
+def day_pick(size, n, day):
+    """day number `day`'s n picks from a pool of `size`: the pool is gone through in a shuffled order (a new shuffle each
+    time round), so every map gets its turn before any map comes back, and no map twice in one day"""
+    out, p = [], day * n
+    while len(out) < n:
+        c, i = divmod(p, size)
+        k = random.Random("maps %d %d" % (size, c)).sample(range(size), size)[i]
+        if k not in out: out.append(k)
+        p += 1
+    return out
 
 class CharPicker(ttk.Menubutton):
     """A dropdown for a bot's character that can gray out single entries (a ttk Combobox can't): the same get / set /
@@ -699,10 +796,7 @@ class App(tk.Tk):
                    "Only you and the bots / ghosts: nobody else can see or join the game.").grid(
             row=2, column=3, columnspan=2, sticky="w", **pad)
         # Your character (13 Nov): your game starts as it, and the game's XP goes to it (see after_my_game for a switch in the lobby)
-        self.labeled(top, "Your character", "Your game starts as this character, and the XP you earn in the game goes to THIS "
-                                            "character (Stats tab: XP, level and prestige).\n\nIf you switch to another character "
-                                            "in the game's lobby, the launcher sees it when you leave the game and gives that "
-                                            "game's XP to the character you really played.").grid(row=3, column=0, sticky="w", **pad)
+        self.labeled(top, "Your character", "Your game starts as this character.").grid(row=3, column=0, sticky="w", **pad)
         labels = [l for l, _k in CHARACTERS]
         self.my_char = ttk.Combobox(top, values=labels, state="readonly", width=20)
         self.my_char.set(saved.get("my_char") if saved.get("my_char") in labels else "Mary")
@@ -1016,12 +1110,29 @@ class App(tk.Tk):
         self.rot_kills = tk.StringVar(value="")
         ttk.Entry(add, textvariable=self.rot_kills, width=5).grid(row=0, column=6, **pad)
         ttk.Button(add, text="Add", command=self.rot_add).grid(row=0, column=7, **pad)
+        # (23 Dec, the user: "my recently installed maps on the server aren't showing up yet ... add a refresh button on map
+        #  rotation that will refresh the custom map list")
+        self.rot_refresh_btn = ttk.Button(add, text="Refresh map list", command=self.refresh_maps)
+        self.rot_refresh_btn.grid(row=0, column=8, **pad)
+
+        def rot_names():
+            """(21 Dec, the user) the group's maps that are installed in the game folder: no others to pick"""
+            have = installed_map_keys()
+            return [l for l in (MAP_GROUPS.get(self.rot_group.get()) or MAP_GROUPS["Standard maps"]) if MAP_KEY.get(l) in have]
 
         def pick_group(_e=None):
-            names = MAP_GROUPS.get(self.rot_group.get()) or MAP_GROUPS["Standard maps"]
+            names = rot_names()
             self.rot_map.configure(values=names)
-            self.rot_map.set(names[0])
+            self.rot_map.set(names[0] if names else "")
             pick_map()
+
+        def refresh_names():                     # (checked each time the list opens: a map just installed shows at once)
+            names = rot_names()
+            self.rot_map.configure(values=names)
+            if self.rot_map.get() not in names:
+                self.rot_map.set(names[0] if names else "")
+                pick_map()
+        self.rot_map.configure(postcommand=refresh_names)
 
         def pick_map(_e=None):
             have = MAP_MODES.get(dict(MAPS).get(self.rot_map.get(), ""))
@@ -1043,9 +1154,16 @@ class App(tk.Tk):
         for text, cmd in (("Up", lambda: self.rot_move(-1)), ("Down", lambda: self.rot_move(1)),
                           ("Remove", self.rot_remove), ("Clear", self.rot_clear)):
             ttk.Button(side, text=text, command=cmd, width=10).pack(pady=2)
+        # (23 Dec, the user: "a Save button: changes to the map rotation don't go through until I press Save") the list above
+        #  is a draft; the rotation (and a running one, from its next map) plays the saved list
+        self.rot_save_btn = ttk.Button(side, text="Save", command=self.rot_save, width=10)
+        self.rot_save_btn.pack(pady=(12, 2))
+        self.rot_state = ttk.Label(side, text="", foreground="#a8480f", wraplength=110, justify="center")
+        self.rot_state.pack()
         keys = {k for _, k in MAPS}
         self.rot_entries = [e for e in sv.get("entries", []) if isinstance(e, dict) and e.get("map") in keys
                             and e.get("mode") in dict((v, m) for m, v in MODES)]
+        self.rot_saved = [dict(e) for e in self.rot_entries]       # (23 Dec) what the rotation plays: the list as last saved
         self.rot_show()
         opts = ttk.Frame(g)
         opts.grid(row=3, column=0, columnspan=2, sticky="w", padx=12, pady=2)
@@ -1053,6 +1171,24 @@ class App(tk.Tk):
         ttk.Checkbutton(opts, text="Start over after the last map", variable=self.rot_loop).pack(side="left")
         self.rot_shuffle = tk.BooleanVar(value=bool(sv.get("shuffle", False)))
         self.check(opts, "Shuffle", self.rot_shuffle, "The maps are played in a random order. The first map stays first.").pack(side="left", padx=(16, 0))
+        # (18 Dec, the user: the 24/7 server's maps should change every night with its scheduled reboot) the list becomes a pool:
+        # each day plays its own few maps from it, picked by the date, so a restart later the same day keeps that day's maps
+        self.rot_daily = tk.BooleanVar(value=bool(sv.get("daily", False)))
+        self.check(opts, "New maps every day", self.rot_daily,
+                   "The list is a pool: each day the rotation plays a different few maps from it, picked fresh by the date "
+                   "(so the 24/7 server's nightly restart brings new maps; a restart the same day keeps that day's maps). "
+                   "Each map keeps its own mode, minutes and kills from the list.").pack(side="left", padx=(16, 0))
+        self.rot_daily_n = tk.StringVar(value=str(sv.get("daily_n", 4)))
+        ttk.Spinbox(opts, from_=1, to=30, width=4, textvariable=self.rot_daily_n).pack(side="left", padx=(4, 0))
+        ttk.Label(opts, text="a day").pack(side="left", padx=(4, 0))
+        # (23 Dec, the user: "we have played them countless times over the years - is there a way around it?") the ghosts now keep
+        # clear of the looping rooms and never send a height a room can't hold, so those maps play again; skipping them is a choice
+        self.rot_skip_crashy = tk.BooleanVar(value=bool(sv.get("skip_crashy", False)))
+        self.check(opts, "Skip ⚠ maps", self.rot_skip_crashy,
+                   "Maps marked ⚠ have stacked rooms that loop back on each other: the game crashed on Rust, HNTcajun and Alamo "
+                   "when its room-to-room walk went round such a loop. The ghosts now keep out of those rooms and never stand "
+                   "at a height a room can't hold, which is what set it off, so these maps are played. Tick this to leave them out "
+                   "of the rotation anyway.", command=self.rot_show).pack(side="left", padx=(16, 0))
         ttk.Label(opts, text="Seconds on the score screen").pack(side="left", padx=(16, 4))
         sw_ = sv.get("score_wait", 5)
         if str(sw_) == "10": sw_ = 5                     # (the old default; 11 Nov the default became 5 - a 10 someone typed is lost, rarely)
@@ -1159,7 +1295,11 @@ class App(tk.Tk):
         def go():
             try:
                 self.rot_you.set(False)
-                note(f"launching the rotation ({len(self.rot_entries)} map(s) on the list)")
+                _miss = sum(1 for e in self.rot_saved if e["map"] not in installed_map_keys())
+                _bad = len(crash_maps(e["map"] for e in self.rot_saved)) if self.skip_crashy() else 0
+                note(f"launching the rotation ({len(self.rot_saved)} map(s) on the list"
+                     + (f", {_miss} not installed here: skipped" if _miss else "")
+                     + (f", {_bad} that can crash the game: skipped" if _bad else "") + ")")
                 self.launch(rotation=True)
                 note("launch started" if getattr(self, "launching", False) or bot_game_pids() else
                      "the launch did not start (a message box in the launcher may say why)")
@@ -1209,13 +1349,127 @@ class App(tk.Tk):
     def rot_show(self, select=None):
         labels = {k: l for l, k in MAPS}
         modes = {v: m for m, v in MODES}
+        have = installed_map_keys()
+        bad = crash_maps(e["map"] for e in self.rot_entries)
         self.rot_tree.delete(*self.rot_tree.get_children())
         for i, e in enumerate(self.rot_entries):
-            self.rot_tree.insert("", "end", iid=str(i), values=(i + 1, labels.get(e["map"], e["map"]), modes[e["mode"]],
+            name = labels.get(e["map"], e["map"]) + (("  ⚠ skipped" if self.skip_crashy() else "  ⚠") if e["map"] in bad else
+                                                     "" if e["map"] in have else "  (not installed: skipped)")
+            self.rot_tree.insert("", "end", iid=str(i), values=(i + 1, name, modes[e["mode"]],
                                                                 e.get("timelimit") or "-", e.get("fraglimit") or "-"))
         if select is not None and 0 <= select < len(self.rot_entries):
             self.rot_tree.selection_set(str(select))
             self.rot_tree.see(str(select))
+        try:
+            dirty = self.rot_dirty()
+            self.rot_state.configure(text="Unsaved changes" if dirty else "")
+            self.rot_save_btn.configure(state="normal" if dirty else "disabled")
+        except (AttributeError, tk.TclError):
+            pass
+
+    def skip_crashy(self):
+        v = getattr(self, "rot_skip_crashy", None)
+        try: return bool(v.get()) if v is not None else False
+        except tk.TclError: return False
+
+    def rot_dirty(self):
+        return self.rot_entries != getattr(self, "rot_saved", self.rot_entries)
+
+    @staticmethod
+    def rot_same(a, b):
+        return all(str(a.get(k) or "") == str(b.get(k) or "") for k in ("map", "mode", "timelimit", "fraglimit"))
+
+    def rot_find(self, es, e, near=0):
+        """where entry e is in the list es (the first one from position near on, then from the top), or None"""
+        n = len(es)
+        for j in list(range(near, n)) + list(range(0, min(near, n))):
+            if self.rot_same(es[j], e): return j
+        return None
+
+    def refresh_maps(self, quiet=False):
+        """(23 Dec, the user) the map lists read again: maps installed from the Maps tab (put back in maps_data.json if an
+        update replaced it), maps copied into the game folder by hand, then every map picker (Play, Map Rotation, Custom
+        Games, ...) offers them - no restart"""
+        btn = getattr(self, "rot_refresh_btn", None)
+        try:
+            if btn is not None: btn.configure(state="disabled", text="Refreshing...")
+        except tk.TclError: pass
+        def work():
+            n_heal = n_loose = 0
+            try:
+                import importlib.util
+                m = sys.modules.get("mapget_disk")
+                if m is None:
+                    spec = importlib.util.spec_from_file_location("mapget_disk", str(HERE / "mapget.py"))
+                    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); sys.modules["mapget_disk"] = m
+                n_heal = m.heal_map_list() or 0
+            except Exception:
+                pass
+            try: n_loose = add_loose_maps()
+            except Exception: pass
+            self.after(0, lambda: done(n_heal + n_loose))
+        def done(n_new):
+            before = set(MAP_KEY.values())
+            load_map_lists()
+            added = [l for l, k in MAPS if k not in before]
+            for grp_cb, map_cb in (("map_group", "map"), ("rot_group", "rot_map"), ("gg_group", "gg_map"), ("rl_group", "rl_map"),
+                                   ("gh_group", "gh_map"), ("gm_group", "gm_map")):
+                g_, m_ = getattr(self, grp_cb, None), getattr(self, map_cb, None)
+                if g_ is None or m_ is None: continue
+                try:
+                    names = list(MAP_GROUPS.get(g_.get()) or MAP_GROUPS["Standard maps"])
+                    if map_cb == "rot_map":
+                        have = installed_map_keys(); names = [l for l in names if MAP_KEY.get(l) in have]
+                    cur = m_.get()
+                    m_.configure(values=names)
+                    if cur not in names and names: m_.set(names[0])
+                except tk.TclError:
+                    pass
+            try: self.rot_show()
+            except Exception: pass
+            try:
+                if btn is not None: btn.configure(state="normal", text="Refresh map list")
+            except tk.TclError: pass
+            if not quiet:
+                messagebox.showinfo("Map list", (f"{len(added)} new map(s) in the lists: " + ", ".join(added[:12]) +
+                                                 (" ..." if len(added) > 12 else "")) if added else
+                                    "The map lists are up to date: no new maps found.\n\n(A map shows once its .lab and .rcm "
+                                    "files are in the game folder; the Maps tab puts them there.)")
+        threading.Thread(target=work, daemon=True).start()
+
+    def rot_save(self):
+        """(23 Dec, the user) the draft list becomes the rotation's list. A rotation already running keeps its place: the map
+        being played is found in the new list (or, removed, where it was), so the next map is the one after it there - never a
+        map played twice or one skipped - and the Lobby's "Next map" says so at once."""
+        if not self.rot_entries:
+            messagebox.showinfo("Map rotation", "Add at least one map before saving: an empty list can't be played.")
+            return
+        old_today = self.rot_today()
+        k_old = getattr(self, "rot_start", 0) % max(1, len(old_today))
+        cur = old_today[k_old] if old_today else None
+        self.rot_saved = [dict(e) for e in self.rot_entries]
+        new_today = self.rot_today()
+        running = getattr(self, "rot_proc", None) is not None and self.rot_proc.poll() is None
+        if cur is not None and new_today:
+            j = self.rot_find(new_today, cur, near=min(k_old, len(new_today) - 1))
+            # (the map being played was removed: the next one is whichever now sits where it was)
+            self.rot_start = j if j is not None else (min(k_old, len(new_today)) - 1) % len(new_today)
+        try: self.save()
+        except Exception: pass
+        if running:
+            try: self.rot_write()
+            except OSError: pass
+            if not self.rot_shuffle.get() and new_today:
+                nxt = new_today[(self.rot_start + 1) % len(new_today)]
+                labels, modes = {k: l for l, k in MAPS}, {v: m for m, v in MODES}
+                try:
+                    (HERE / "state" / "rotation_next.json").write_text(json.dumps(
+                        {"t": time.time(), "next": f"{labels.get(nxt['map'], nxt['map'])} ({modes.get(nxt['mode'], nxt['mode'])})"}))
+                except OSError:
+                    pass
+        self.rot_show(select=self.rot_selected())
+        self.rot_state.configure(text="Saved: used from the next map" if running else "Saved")
+        self.after(6000, lambda: self.rot_dirty() or self.rot_state.configure(text=""))
 
     def rot_wait_s(self):
         v = self.rot_wait.get().strip()
@@ -1226,11 +1480,20 @@ class App(tk.Tk):
         return int(sel[0]) if sel else None
 
     def rot_add(self):
+        if self.rot_map.get() not in MAP_KEY:
+            messagebox.showinfo("Map rotation", "No installed map is picked. Custom maps show here once they are "
+                                "installed in the game folder (the Maps tab can install them).")
+            return
         tl, fl = self.rot_min.get().strip(), self.rot_kills.get().strip()
         if tl and not (tl.isdigit() and int(tl) <= 120) or fl and not (fl.isdigit() and int(fl) <= 100):
             messagebox.showerror("Check the numbers", "Minutes must be 0-120 and kills 0-100 (or left empty).")
             return
-        self.rot_entries.append({"map": dict(MAPS)[self.rot_map.get()], "mode": dict(MODES)[self.rot_mode.get()],
+        key_ = dict(MAPS)[self.rot_map.get()]
+        if crash_maps([key_]) and self.skip_crashy():
+            messagebox.showinfo("Map rotation", f"{self.rot_map.get()} can crash the game: its stacked rooms loop back on each other, "
+                                "which the game's own code can get stuck in (the 24/7 server crashed on Rust, HNTcajun and Alamo this "
+                                "way). It's added to the list, but the rotation skips it. You can still pick it for a normal game.")
+        self.rot_entries.append({"map": key_, "mode": dict(MODES)[self.rot_mode.get()],
                                  "timelimit": tl, "fraglimit": fl})
         self.rot_show(select=len(self.rot_entries) - 1)
 
@@ -1253,10 +1516,23 @@ class App(tk.Tk):
             self.rot_entries = []
             self.rot_show()
 
+    def rot_today(self):
+        """the list, or with "New maps every day" today's few maps from it (the same all day: picked by the date)"""
+        have = installed_map_keys()              # (21 Dec, the user) a map not installed here is skipped, never hosted
+        sv_ = getattr(self, "rot_saved", self.rot_entries)      # (23 Dec) the saved list, not the draft in the tab
+        bad = crash_maps(e["map"] for e in sv_) if self.skip_crashy() else set()   # (23 Dec) ⚠ maps, if asked
+        es = [e for e in sv_ if e["map"] in have and e["map"] not in bad] or [e for e in sv_ if e["map"] not in bad] or list(sv_)
+        try: n = max(1, int(self.rot_daily_n.get()))
+        except (AttributeError, ValueError, tk.TclError): n = 4
+        if not (getattr(self, "rot_daily", None) and self.rot_daily.get()) or len(es) <= n:
+            return list(es)
+        return [es[i] for i in day_pick(len(es), n, __import__("datetime").date.today().toordinal())]
+
     def rot_order(self):
         """The list as this launch plays it: from line rot_start on (an online host restarted on its next map), then round."""
-        k = getattr(self, "rot_start", 0) % max(1, len(self.rot_entries))
-        return self.rot_entries[k:] + self.rot_entries[:k]
+        es = self.rot_today()
+        k = getattr(self, "rot_start", 0) % max(1, len(es))
+        return es[k:] + es[:k]
 
     def rot_write(self):
         """rotation.txt for rotation.py: one 'map mode minutes kills' line per match ('-' = keep the setting)."""
@@ -1294,7 +1570,10 @@ class App(tk.Tk):
                 used[top] -= 1
                 used["Normal"] = used.get("Normal", 0) + 1
             random.shuffle(diffs)
-        rows = [(random.choice(keys), d) for d in diffs]
+        rows = list(zip(random_ghost_chars(len(diffs), len(diffs)), diffs))   # (at most one Chief: two above 12 ghosts)
+        # (16 Dec, the user) a Mary ghost is never above Hard: no Nightmare (or Hell) Marys in the rotation
+        cap = DIFFICULTIES.index("Hard")
+        rows = [(c, "Hard" if c == "mary" and d in DIFFICULTIES and DIFFICULTIES.index(d) > cap else d) for c, d in rows]
         return (True, n, diff, rows, True, True)          # (each character's own start weapon; splash sounds)
 
     def rot_marker(self, m):
@@ -1350,7 +1629,7 @@ class App(tk.Tk):
                 pos = int(json.loads((HERE / "state" / "rotation_restart.json").read_text())["pos"])
             except (OSError, ValueError, KeyError):
                 pos = 1
-            self.rot_start = (getattr(self, "rot_start", 0) + pos) % max(1, len(self.rot_entries))
+            self.rot_start = (getattr(self, "rot_start", 0) + pos) % max(1, len(self.rot_today()))
             note = getattr(self, "auto_note", None) or (lambda m: self.say("map rotation: " + m))
             note(f"restarting the host on map {self.rot_start + 1} of the list")
             self.rot_restart_t = time.time()
@@ -1556,8 +1835,7 @@ class App(tk.Tk):
         self.launch_btns.append((b, "LAUNCH"))
         self.about(g, "Good to know", (
             "Bot names, characters and strengths come from the Play tab (Advanced Options). Your own game joins automatically while "
-            "'I play too' is ticked on the Play tab. The host turns on 'Allow Cheats'.\n\nYour name on the Stats tab is "
-            "what lets the game give YOU a role; without it you play as a plain player."),
+            "'I play too' is ticked on the Play tab. The host turns on 'Allow Cheats'."),
             style="Muted.TLabel").grid(row=2, column=0, sticky="w", padx=14, pady=(4, 46))   # (clear of the buttons bottom right)
 
     # -- Stats tab
@@ -1573,6 +1851,59 @@ class App(tk.Tk):
             else:
                 c.configure(state="readonly")
                 if not first: c.set(self.ghost_custom_chars[i])
+            if hasattr(self, "ghost_name_w") and self.ghost_name_w[i].get() != "Any": self.ghost_name_chars(i)   # (a picked ghost's own characters)
+
+    def ghost_name_chars(self, i):
+        """(17 Dec, the user) the Character list beside a picked ghost: a ghost with one character has it set and the list greyed
+        out; with two or more, only those (and Random: one of them) can be picked; Any: every character, as before"""
+        nm = self.ghost_name_w[i].get(); cc = self.ghost_char_w[i]
+        rnd = getattr(self, "ghost_charmode", None) is not None and self.ghost_charmode.get() == "Random"
+        full = [n for n, _ in self.GHOST_CHARS]
+        cust = getattr(self, "ghost_custom_chars", None)
+        if nm == "Any":
+            cc.configure(values=full, state="disabled" if rnd else "readonly")
+            if rnd: cc.set("Random")
+            return
+        own = [n for n, k in self.GHOST_CHARS if k != "random" and nm in GHOST_NAME_POOL.get(k, [])] or ["Mary"]
+        if len(own) == 1:
+            cc.configure(values=own, state="readonly"); cc.set(own[0]); cc.configure(state="disabled")
+            if cust is not None and i < len(cust): cust[i] = own[0]
+            return
+        allowed = own + ["Random"]
+        cc.configure(values=allowed, state="readonly")
+        if rnd: cc.set("Random"); cc.configure(state="disabled")
+        elif cc.get() not in allowed: cc.set(own[0])
+        if cust is not None and i < len(cust) and cust[i] not in allowed: cust[i] = own[0]
+
+    def ghost_name_picked(self, i):
+        """a ghost picked for row i: taken off any other row (a ghost plays once a game), and its own characters beside it"""
+        nm = self.ghost_name_w[i].get()
+        if nm != "Any":
+            for j, w in enumerate(self.ghost_name_w):
+                if j != i and w.get() == nm:
+                    w.set("Any"); self.ghost_name_chars(j); self.say(f"{nm} moved from Ghost {j + 1} to Ghost {i + 1} (a ghost plays once a game)")
+        self.ghost_name_chars(i)
+
+    def ghost_launch_rows(self, botdiff):
+        """the Ghosts tab's rows for a launch: (character, difficulty) each - Random picked at random (at most one Chief, two above
+        12 ghosts), a picked ghost's Random among its own characters - and the ghosts picked by name (self.ghost_fixed_names)"""
+        chars = dict(self.GHOST_CHARS)
+        picks = [chars.get(c.get(), "mary") for c in self.ghost_char_w]
+        fixed = [w.get() if w.get() != "Any" else None for w in self.ghost_name_w]
+        try: n_g = max(1, min(MAX_GHOSTS, int(self.ghost_count.get())))
+        except (tk.TclError, ValueError): n_g = len(picks)
+        chiefs = sum(1 for k in picks[:n_g] if k == "twofeathers")
+        rnd = iter(random_ghost_chars(sum(1 for k, f in zip(picks, fixed) if k == "random" and not f), n_g, chiefs=chiefs))
+        rows = []
+        for key, d, f in zip(picks, self.ghost_diff_w, fixed):
+            if key == "random":
+                if f:
+                    own = [k for k in GHOST_NAME_POOL if f in GHOST_NAME_POOL[k]]
+                    key = random.choice(own) if own else next(rnd)
+                else: key = next(rnd)
+            rows.append((key, d.get() if d.get() in DIFFICULTIES else botdiff))
+        self.ghost_fixed_names = fixed; self.ghost_fixed_rows = rows
+        return rows
 
     def ghost_diffmode_apply(self, first=False):
         """one difficulty picked: every ghost shows it and can't be changed; Custom: each ghost's own difficulty back"""
@@ -1642,19 +1973,27 @@ class App(tk.Tk):
         self.ghost_diffmode.grid(row=0, column=6, sticky="w", padx=8, pady=2)
         self.hint(cmf, "Custom: pick each ghost's difficulty below.\nAny other choice: every ghost plays at that difficulty.").grid(row=0, column=7)
         for blk in (0, 4, 8):
-            ttk.Label(rf, text="Ghost", style="Muted.TLabel").grid(row=1, column=blk, sticky="w", **pad)
+            ttk.Label(rf, text="Ghost (Any = a random one)", style="Muted.TLabel").grid(row=1, column=blk, sticky="w", **pad)
             ttk.Label(rf, text="Character", style="Muted.TLabel").grid(row=1, column=blk + 1, sticky="w", **pad)
             ttk.Label(rf, text="Difficulty", style="Muted.TLabel").grid(row=1, column=blk + 2, sticky="w", **pad)
         self.ghost_rows_head = [w for w in rf.grid_slaves(row=1) if int(w.grid_info()["column"]) >= 4]
         ttk.Frame(rf, width=24).grid(row=1, column=3); ttk.Frame(rf, width=24).grid(row=1, column=7)
+        # (17 Dec, the user: choose which GHOST plays in a custom game) the first column picks the ghost: Any (a random name, as
+        # before) or one of the named ghosts - then only that ghost's own characters can be picked beside it
+        gnames = ["Any"] + sorted({n_ for lst in GHOST_NAME_POOL.values() for n_ in lst}, key=str.lower)
+        self.ghost_name_w = []
         for i in range(MAX_GHOSTS):
             r = rows[i] if i < len(rows) and isinstance(rows[i], dict) else {}
-            lab = ttk.Label(rf, text=f"Ghost {i + 1}")
+            lab = ttk.Combobox(rf, values=gnames, state="readonly", width=16)
+            lab.set(r.get("name") if r.get("name") in gnames else "Any")
+            lab.bind("<<ComboboxSelected>>", lambda _=None, i_=i: self.ghost_name_picked(i_))
+            self.ghost_name_w.append(lab)
             cc = ttk.Combobox(rf, values=names, state="readonly", width=14)
             cc.set(r.get("char") if r.get("char") in names else "Mary")
             dd = ttk.Combobox(rf, values=DIFFICULTIES, state="readonly", width=14)
             dd.set(r.get("diff") if r.get("diff") in DIFFICULTIES else old)
             self.ghost_char_w.append(cc); self.ghost_diff_w.append(dd); self.ghost_row_w.append((lab, cc, dd))
+        for i in range(MAX_GHOSTS): self.ghost_name_chars(i)                 # (each picked ghost's own characters only)
         self.ghost_custom_chars = [c.get() for c in self.ghost_char_w]     # the Custom picks (kept while Random shows)
         self.ghost_charmode.bind("<<ComboboxSelected>>", lambda _=None: self.ghost_charmode_apply())
         self.ghost_charmode_apply(first=True)
@@ -1686,6 +2025,18 @@ class App(tk.Tk):
                    "On by default. The ghosts watch how the real players are doing, from the first kill. If you're winning "
                    "they play much tighter (better aim, quicker reactions, harder hits, back sooner, going after you first); "
                    "if you're struggling they ease off. Recent kills count as much as the whole game.").grid(row=2, column=0, columnspan=2, sticky="w", **pad)
+        # (17 Dec, the user: record my play so GHOST_WaRRioR can learn it) the switch is the file record_me.txt beside ghost.py: the first
+        # ghost of each game saves the game to GhostLogs\recordings while T4H_WaRRioR is in it (record_me_on.cmd / _off.cmd do the same)
+        self.ghost_rec = tk.BooleanVar(value=(HERE / "record_me.txt").exists())
+        def rec_toggle():
+            try:
+                if self.ghost_rec.get(): (HERE / "record_me.txt").write_text("T4H_WaRRioR\n", encoding="utf-8")
+                else: (HERE / "record_me.txt").unlink(missing_ok=True)
+            except OSError as e_: messagebox.showerror("Record my play", f"Couldn't change the switch file: {e_}")
+        self.check(oc, "Record my play (for GHOST_WaRRioR)", self.ghost_rec,
+                   "While this is ticked, one ghost in each of your games saves everything that happens (your moves, jumps, shots, "
+                   "TNT throws, and where everyone is) to GhostLogs\\recordings. Send those files to Claude so GHOST_WaRRioR "
+                   "can be tuned to play like you. Untick it when you have enough games.", command=rec_toggle).grid(row=3, column=0, columnspan=2, sticky="w", **pad)
 
         # -- a game you host, with ghosts and no bots: its map, mode and limits are the Play tab's now. These boxes are the
         #    old Ghosts-tab game box, kept (never shown) because launch_ghost_game and the saved setups read them; play_launch
@@ -1920,6 +2271,7 @@ class App(tk.Tk):
         for i in self.xp_tree.get_children():
             self.xp_tree.delete(i)
         self.xp_status = {}
+        return                                     # (18 Dec, the user: no XP, levels or prestige any more)
         name = self.stats_name.get().strip()
         self.prestige_btn.configure(state="disabled")
         if not name:
@@ -2050,11 +2402,12 @@ class App(tk.Tk):
     # -- Game Modes tab: Survival Horde, Last Man Standing
     GM_MODES = {
         "Survival Horde": "Test your skills in a game of survival. The further you progress the harder the challenge will become.\n\nRanked games record your game stats (kills, deaths, character and map) to the rankings.",
-        "Gun-Game": "Everyone starts with the first weapon on the ladder; a kill moves you up a weapon, dying drops you back one. Kill someone with the last weapon to win.",
-        "Juggernaut": "Free for all. Every Gatling gun, every ammo box and every boiler plate is taken off the map (only weapons and health items stay), except for one random gold Gatling: whoever finds and picks it up is the Juggernaut (if nobody does within 4 minutes, the first kill makes one), and from then on whoever kills the Juggernaut takes over. He is marked on screen for everyone (a marker over his head and the name and distance at the right edge), with 150 armour, every weapon, 7 TNT, 6 knives, 2 med bags and 100 Gatling rounds (no refills: his ammo runs out). Every bot hunts the Juggernaut first. Whoever kills him takes over. Set your name on the Stats tab so you can be the Juggernaut too. (Only on this PC for now.)",
+        # (18 Dec, the user: Gun-Game, Juggernaut and Infection off Custom Games; their code stays)
+        # "Gun-Game": "Everyone starts with the first weapon on the ladder; a kill moves you up a weapon, dying drops you back one. Kill someone with the last weapon to win.",
+        # "Juggernaut": "Free for all. Every Gatling gun, every ammo box and every boiler plate is taken off the map (only weapons and health items stay), except for one random gold Gatling: whoever finds and picks it up is the Juggernaut (if nobody does within 4 minutes, the first kill makes one), and from then on whoever kills the Juggernaut takes over. He is marked on screen for everyone (a marker over his head and the name and distance at the right edge), with 150 armour, every weapon, 7 TNT, 6 knives, 2 med bags and 100 Gatling rounds (no refills: his ammo runs out). Every bot hunts the Juggernaut first. Whoever kills him takes over. Set your name on the Stats tab so you can be the Juggernaut too. (Only on this PC for now.)",
         # "Hot Potato" is taken off the launcher for now (user); its code stays (roles.py, brain.py), to come back later:
         # "Hot Potato": "TNT only. One player holds the hot potato, with a 25 second fuse. Any kill between the holder and someone else hands the potato to the other one and resets the fuse. When the fuse runs out the holder blows up and somebody else gets it. Set your name on the Stats tab so you can hold it too. (Only on this PC for now.)",
-        "Infection": "Free for all. One bot starts infected: knife and fists only, but faster. Anyone an infected player kills is infected too. When everybody is infected the game ends; if the time runs out first the survivors win. Set your name on the Stats tab so you can be infected too. (Only on this PC for now.)",
+        # "Infection": "Free for all. One bot starts infected: knife and fists only, but faster. Anyone an infected player kills is infected too. When everybody is infected the game ends; if the time runs out first the survivors win. Set your name on the Stats tab so you can be infected too. (Only on this PC for now.)",
         # "Last Man Standing" is taken off the launcher for now (user); its code stays, to come back later:
         # "Last Man Standing": "Free for all, one life each. A bot that dies stays dead; the last one alive wins and the game ends. (You aren't held to the rule: stop playing when you die.)",
     }
@@ -2185,7 +2538,7 @@ class App(tk.Tk):
         self.check(rk, "Ranked game", self.gm_ranked,
                    "Saves your kills, deaths, character and map to the rankings. Ranked maps: Repair, Dry Gulch and Bunkers.",
                    command=self.gm_ranked_changed).grid(row=0, column=0, columnspan=4, sticky="w", **pad)
-        self.rk_labels = [ttk.Label(rk, text="Played under the name on the Stats tab"), ttk.Label(rk, text="Ranked map")]
+        self.rk_labels = [ttk.Label(rk, text="Played under your Lobby name"), ttk.Label(rk, text="Ranked map")]
         self.rk_labels[0].grid(row=1, column=0, columnspan=2, sticky="w", **pad)
         self.rk_labels[1].grid(row=2, column=0, sticky="e", **pad)
         self.gm_rank_map = ttk.Combobox(rk, values=list(RANKED_LABELS), state="readonly", width=16)
@@ -2910,6 +3263,7 @@ class App(tk.Tk):
         z0 = max(ZOOM_MIN, min(1.0, (sh - 110) / WIN_H, (sw - 40) / WIN_W))
         self.geometry(f"{int(WIN_W * z0)}x{int(WIN_H * z0)}")
         self.minsize(int(WIN_W * ZOOM_MIN), int(WIN_H * ZOOM_MIN))
+        self.restore_window()
         self.bg0 = None
         try:
             from wood_data import WOOD_B64
@@ -2938,13 +3292,14 @@ class App(tk.Tk):
         self.zt = tk.Frame(self.nb, bg=PARCH)              # (the old "ZeroTier LAN" tab: built, never shown)
         # (no ZeroTier tab any more: launching a game installs/starts ZeroTier and joins the games' network, see zt_ensure)
         self.gm = tk.Frame(self.nb, bg=PARCH)              # the "Game Modes" tab
-        self.nb.add(self.gm, text="  Custom Games  ")          # (25 Nov, the user: "Custom Games", was "Game Modes")
+        self.nb.add(self.gm, text="  Horde Game  ")            # (18 Dec, the user: "Horde Game" - only Horde modes left; was "Custom Games", "Game Modes")
         self.rl = tk.Frame(self.gm, bg=PARCH)              # Juggernaut / Infection settings
         self.gg = tk.Frame(self.gm, bg=PARCH)              # Gun-Game: shown inside that tab when its mode is chosen
         self.rot = tk.Frame(self.nb, bg=PARCH)             # the "Map Rotation" tab
         self.nb.add(self.rot, text="  Map Rotation  ")
-        self.st = tk.Frame(self.nb, bg=PARCH)              # the "Stats" tab
-        self.nb.add(self.st, text="  Stats  ")
+        # (18 Dec, the user: remove the Stats tab, prestige, XP and levels) its frame is still made, never shown: "Your name" on
+        # it (stats_name) is the Lobby name, which the Lobby sets
+        self.st = tk.Frame(self.nb, bg=PARCH)
         self.tl = tk.Frame(self.nb, bg=PARCH)              # the "Tools" tab (launchertools.py)
         self.nb.add(self.tl, text="  Tools  ")
         cv.bind("<Configure>", lambda e: self.relayout_soon())
@@ -3036,11 +3391,31 @@ class App(tk.Tk):
                 z = max(ZOOM_MIN * 0.6, z * min((W - 6) / pw, room_h / ph) * 0.98)
             z = getattr(self, "_zapplied", z)
             self._z = z
+            # (24 Dec, the user: on a tall monitor "there is a lot of blank space under the UI window ... auto expand it to fill
+            #  the app") the zoom follows the width there, and the panel was only as tall as the layout: the Play tab (and
+            #  with it every tab: the panel is as tall as its tallest) now takes the rest of the window's height
+            self.fill_height(z, H)
             self.draw_header(z, W, H)
             self.place_shell(force=True)
             self.update_idletasks()
             self._last_layout = (self.cv.winfo_width(), self.cv.winfo_height(), getattr(self, "_play_req", None))
         except tk.TclError:
+            pass
+
+    def fill_height(self, z, H):
+        pc = getattr(self, "play_cv", None)
+        if pc is None: return
+        try:
+            base = int(PLAY_H * z)
+            if int(pc.cget("height")) != base: pc.configure(height=base)
+            self.update_idletasks()
+            room_h = H - (HEAD_H + 6) * z - 14
+            h = base
+            for _ in range(3):                  # (another tab may be the tallest: the panel grows only past it, so again)
+                extra = int(room_h - self.shell.winfo_reqheight())
+                if extra <= 8: break
+                h += extra; pc.configure(height=h); self.update_idletasks()
+        except (tk.TclError, ValueError):
             pass
 
     def apply_zoom(self, z):
@@ -3446,7 +3821,7 @@ class App(tk.Tk):
             "friendly_fire": self.ff.get(), "wait_for_me": self.wait_me.get(), "screen_mode": self.screen_value, "screen_v2": True, "private": self.private.get(), "tnt_only": self.tnt_only.get(), "melee_only": self.melee_only.get(), "game_weapons": self.weapons_rule.get(), "difficulty": self.base_diff(),
             "zt_network": self.zt_net.get().strip(), "zt_ip": self.zt_ip.get().strip(),
             "zt_users": self.zt_users.get(), "red_bots": self.red_n.get(), "blue_bots": self.blue_n.get(),
-            "taunts": self.taunts.get(), "marshall_law": self.law.get(), "bench": self.bench.get(), "ghost_on": self.ghost_on.get(), "play_who": self.who.get(), "my_char": self.my_char.get(), "adv_open": bool(getattr(self, "adv_open", False)), "ghost_count": self.ghost_count.get(), "ghost_diff": self.ghost_diff_default, "ghost_rows": [{"char": self.ghost_char_saved(i), "diff": self.ghost_diff_saved(i)} for i in range(len(self.ghost_diff_w))], "ghost_charmode": self.ghost_charmode.get(), "ghost_diffmode": self.ghost_diffmode.get(), "ghost_wpn": self.ghost_wpn.get(), "ghost_game": {"map": self.gh_map.get(), "mode": self.gh_mode.get(), "frag": self.gh_frag.get(), "time": self.gh_time.get(), "delay": self.gh_delay.get(), "private": self.gh_private.get(), "red": self.gh_red.get(), "blue": self.gh_blue.get()}, "ghost_swim_snd": self.ghost_swim_snd.get(), "ghost_weapons": self.ghost_weapons.get(), "ghost_skillmatch": bool(self.ghost_skill.get()), "trim_memory": self.trim.get(), "window_mode": dict(WINDOW_MODES).get(self.wmode.get(), "hidden"),
+            "taunts": self.taunts.get(), "marshall_law": self.law.get(), "bench": self.bench.get(), "ghost_on": self.ghost_on.get(), "play_who": self.who.get(), "my_char": self.my_char.get(), "adv_open": bool(getattr(self, "adv_open", False)), "ghost_count": self.ghost_count.get(), "ghost_diff": self.ghost_diff_default, "ghost_rows": [{"char": self.ghost_char_saved(i), "diff": self.ghost_diff_saved(i), "name": self.ghost_name_w[i].get()} for i in range(len(self.ghost_diff_w))], "ghost_charmode": self.ghost_charmode.get(), "ghost_diffmode": self.ghost_diffmode.get(), "ghost_wpn": self.ghost_wpn.get(), "ghost_game": {"map": self.gh_map.get(), "mode": self.gh_mode.get(), "frag": self.gh_frag.get(), "time": self.gh_time.get(), "delay": self.gh_delay.get(), "private": self.gh_private.get(), "red": self.gh_red.get(), "blue": self.gh_blue.get()}, "ghost_swim_snd": self.ghost_swim_snd.get(), "ghost_weapons": self.ghost_weapons.get(), "ghost_skillmatch": bool(self.ghost_skill.get()), "trim_memory": self.trim.get(), "window_mode": dict(WINDOW_MODES).get(self.wmode.get(), "hidden"),
             "size": self.size.get().strip(), "fps": self.fps.get().strip(),
             "bots": [{"name": b["name"].get(), "char": b["char"].get(), "beh": b["beh"].get(),
                       "team": b["team"].get(), "levels": [cb.get() for cb in b["weapons"]],
@@ -3489,9 +3864,14 @@ class App(tk.Tk):
                         "custom": [cb.get() for cb in self.gg_slots]}
         s["roles"] = {"map": self.rl_map.get(), "count": self.rl_count.get(), "difficulty": self.rl_diff.get(),
                       "minutes": self.rl_minutes.get(), "kills": self.rl_kills.get(), "marshall_law": self.rl_law.get()}
-        s["rotation"] = {"entries": self.rot_entries, "loop": self.rot_loop.get(), "shuffle": self.rot_shuffle.get(),
+        s["rotation"] = {"entries": getattr(self, "rot_saved", self.rot_entries), "loop": self.rot_loop.get(), "shuffle": self.rot_shuffle.get(),
+                         "daily": self.rot_daily.get(), "daily_n": self.rot_daily_n.get(), "skip_crashy": self.skip_crashy(),
                          "score_wait": self.rot_wait_s(), "you": self.rot_you.get(), "net": self.rot_net.get(), "who": self.rot_who.get(),
                          "ghosts": self.rot_gh_n.get(), "ghost_diff": self.rot_gh_diff.get()}
+        if getattr(self, "_window_state", None): s["window"] = self._window_state
+        else:
+            try: s["window"] = (json.loads(SETTINGS.read_text()) or {}).get("window")      # (kept from the last close)
+            except (OSError, ValueError): pass
         return s
 
     def save(self):
@@ -3582,7 +3962,47 @@ class App(tk.Tk):
             self.bugshot = None
             self.say(f"Bug capture unavailable: {e}")
 
+    # -- (24 Dec, the user: "set the companion to remember the last size when closed and reopen at that same size")
+    def restore_window(self):
+        """the size and place the window had when it was closed (if that still fits on the monitors), maximized if it was"""
+        try:
+            w = (json.loads(SETTINGS.read_text()) or {}).get("window") or {}
+        except (OSError, ValueError):
+            return
+        m = re.fullmatch(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", str(w.get("geometry") or ""))
+        if m:
+            gw, gh, gx, gy = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+            vx, vy, vw, vh = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
+            if sys.platform == "win32":
+                try:
+                    import ctypes
+                    gm = ctypes.windll.user32.GetSystemMetrics
+                    vx, vy, vw, vh = gm(76), gm(77), gm(78), gm(79)     # (all the monitors together)
+                except Exception:
+                    pass
+            # (on a monitor that's still there, and the title bar reachable)
+            if gw >= int(WIN_W * ZOOM_MIN) * 0.9 and gh >= 300 and vx - 50 <= gx <= vx + vw - 120 and vy - 10 <= gy <= vy + vh - 80:
+                self.geometry(f"{min(gw, vw)}x{min(gh, vh)}+{gx}+{gy}")
+        self._normal_geom = self.wm_geometry() if m else None
+        if w.get("zoomed"):
+            try: self.after(50, lambda: self.state("zoomed"))
+            except tk.TclError: pass
+        self.bind("<Configure>", self.note_geometry, add="+")
+
+    def note_geometry(self, e=None):
+        if e is not None and e.widget is not self: return
+        try:
+            if self.state() == "normal": self._normal_geom = self.wm_geometry()
+        except tk.TclError:
+            pass
+
     def close(self):
+        try:
+            zoomed = self.state() == "zoomed"
+            if not zoomed: self._normal_geom = self.wm_geometry()
+            self._window_state = {"geometry": getattr(self, "_normal_geom", None) or self.wm_geometry(), "zoomed": zoomed}
+        except tk.TclError:
+            pass
         self.save()
         if getattr(self, "bugshot", None):
             self.bugshot.stop()
@@ -3696,8 +4116,13 @@ class App(tk.Tk):
         # "I play too" box; ZeroTier and Gun-Game games always start yours.
         self.join_me = (self.rot_you.get() and not getattr(self, "server_mode", False)) if rotation else self.wait_me.get() if not (zerotier or gungame) else True
         if rotation:
-            if not self.rot_entries:
-                messagebox.showinfo("Map rotation", "Add at least one map to the list first.")
+            if self.rot_dirty() and not getattr(self, "server_mode", False) and not getattr(self, "rot_restart_t", 0) > time.time() - 30:
+                ans = messagebox.askyesnocancel("Map rotation", "The map list has changes that aren't saved.\n\nSave them and start?\n\n"
+                                                "Yes: save and start with the new list.  No: start with the saved list.")
+                if ans is None: return
+                if ans: self.rot_save()
+            if not self.rot_saved:
+                messagebox.showinfo("Map rotation", "Add at least one map to the list (and press Save) first.")
                 return
             if not (HERE / "rotation.py").exists():
                 messagebox.showerror("Not found", f"rotation.py is not next to the launcher:\n{HERE}")
@@ -3710,12 +4135,12 @@ class App(tk.Tk):
             if self.rot_net.get() == "Online game":
                 std = {dict(MAPS).get(l) for l in MAP_GROUPS.get("Standard maps", [])}
                 labels = {k: l for l, k in MAPS}
-                bad = [labels.get(e["map"], e["map"]) for e in self.rot_entries if e["map"] not in std]
+                bad = [labels.get(e["map"], e["map"]) for e in self.rot_saved if e["map"] not in std]
                 if bad:
                     messagebox.showerror("Online game", "Online games can only use the standard maps (other players can't load "
                                          "custom maps). Remove these from the list:\n" + "\n".join(dict.fromkeys(bad)))
                     return
-                if any(not str(e.get("timelimit") or "").strip() or str(e.get("timelimit")).strip() == "0" for e in self.rot_entries):
+                if any(not str(e.get("timelimit") or "").strip() or str(e.get("timelimit")).strip() == "0" for e in self.rot_saved):
                     messagebox.showerror("Online game", "Every map needs Minutes for an online game: the host never plays, "
                                          "so a match with no time limit would never end.")
                     return
@@ -3812,13 +4237,7 @@ class App(tk.Tk):
         self.join_me = cfg["wait_for_me"]      # start your own game once the bots' game is up
         try:
             botdiff = cfg.get("difficulty") if cfg.get("difficulty") in DIFFICULTIES else "Normal"
-            chars = dict(self.GHOST_CHARS)
-            rows = []
-            for c, d in zip(self.ghost_char_w, self.ghost_diff_w):
-                key = chars.get(c.get(), "mary")
-                if key == "random":
-                    key = random.choice([k for _, k in self.GHOST_CHARS if k != "random"])
-                rows.append((key, d.get() if d.get() in DIFFICULTIES else botdiff))
+            rows = self.ghost_launch_rows(botdiff)      # (17 Dec: the ghosts picked by name, the Chief limit)
             # Ghosts join a bots' game by themselves only when the Play tab says "Bots + Ghosts" (and never a Gun-Game, a role
             # game or a ZeroTier game). The settings are kept either way, so 'Join ghosts now' can still add them by hand.
             both = self.who.get() == "Bots + Ghosts" and not (rotation or gungame or roles or zerotier)
@@ -4107,14 +4526,36 @@ class App(tk.Tk):
         # already has (a name on two lists goes to one of them only); its own list used up: another character's unused name; all used: GHOST 1, 2, ...
         if GHOST_NAME_POOL:
             used = set()
-            for i in random.sample(range(cfg[1]), cfg[1]):
+            # (17 Dec) the ghosts picked by name on the Ghosts tab (a custom game): theirs first, the rest from what's left
+            fixed = getattr(self, "ghost_fixed_names", None) if cfg[3] is getattr(self, "ghost_fixed_rows", None) and not getattr(self, "rot_ghosts", False) else None
+            if fixed:
+                for i in range(min(cfg[1], len(fixed))):
+                    if fixed[i]: names[i + 1] = fixed[i]; used.add(fixed[i])
+            # (17 Dec, the user: no "GHOST 1, 2, ..." until all 12 names are in the game) the ghosts whose character has the fewest names
+            # pick first; a ghost whose character's names are all taken (a second Dr Death, say) becomes another ghost - an unused name,
+            # playing that name's own character
+            all_names = sorted({nm_ for lst_ in GHOST_NAME_POOL.values() for nm_ in lst_})
+            if not isinstance(cfg[3], list): cfg = cfg[:3] + (list(cfg[3]),) + cfg[4:]; self.ghost_cfg = cfg
+            order = list(range(cfg[1])); random.shuffle(order)
+            order.sort(key=lambda i: len(GHOST_NAME_POOL.get(cfg[3][i][0] if i < len(cfg[3]) else "mary", [])))
+            for i in order:
+                if (i + 1) in names and names[i + 1] in used: continue        # (picked by name)
                 ch = cfg[3][i][0] if i < len(cfg[3]) else "mary"
                 free = [nm for nm in GHOST_NAME_POOL.get(ch, []) if nm not in used]
-                if not free:                                       # its own list is used up: any other character's unused name
-                    free = sorted({nm for lst in GHOST_NAME_POOL.values() for nm in lst} - used)
                 if free:
                     nm = random.choice(free)
-                else:                                              # every list used up: GHOST 1, GHOST 2, ...
+                elif [nm_ for nm_ in all_names if nm_ not in used]:
+                    nm = random.choice([nm_ for nm_ in all_names if nm_ not in used])
+                    own_ = [k_ for k_, lst_ in GHOST_NAME_POOL.items() if nm in lst_]
+                    chiefs_ = sum(1 for j in range(min(cfg[1], len(cfg[3]))) if j != i and cfg[3][j][0] == "twofeathers")
+                    own_ = [k_ for k_ in own_ if k_ != "twofeathers" or chiefs_ < (1 if cfg[1] <= 12 else 2)] or own_
+                    nch = random.choice(own_)
+                    if i < len(cfg[3]):
+                        d_ = cfg[3][i][1]
+                        if nch == "mary" and getattr(self, "rot_ghosts", False) and d_ in DIFFICULTIES and DIFFICULTIES.index(d_) > DIFFICULTIES.index("Hard"): d_ = "Hard"
+                        cfg[3][i] = (nch, d_)
+                    self.say(f"ghost {i + 1}: no {ch} name left, so it's {nm} ({nch}) instead")
+                else:                                              # all 12 names in the game: GHOST 1, GHOST 2, ...
                     k = 1
                     while f"GHOST {k}" in used: k += 1
                     nm = f"GHOST {k}"
@@ -4136,11 +4577,6 @@ class App(tk.Tk):
                 env["GHOST_PEERS"] = "|".join(re.escape(v) for v in names.values()) + r"|GhostBot_\d+|GhostLan\d+|GHOST[_ ].*"
                 env["GHOST_TAUNTS"] = "1" if self.taunts.get() else "0"   # (Game rules: Taunts after kills)
                 env["GHOST_SKILLMATCH"] = "1" if (getattr(self, "ghost_skill", None) is not None and self.ghost_skill.get()) else "0"
-                try:                                          # (prestige looks test: prestige_test_on.cmd; ghost 1 gold, 2 silver, 3 bronze ...)
-                    tiers = json.loads((HERE / "state" / "prestige_test.json").read_text(encoding="utf-8")).get("tiers") or []
-                    if tiers: env["GHOST_TIER"] = str(tiers[(n - 1) % len(tiers)])
-                except (OSError, ValueError, AttributeError):
-                    pass
                 if getattr(self, "rot_ghosts", False):        # Map Rotation: stand still until a real player (not the host, not a ghost) is in
                     env["GHOST_WAIT_PLAYER"] = "1"
                 red_n = getattr(self, "ghost_red", None) if getattr(self, "ghost_hosted", False) else getattr(self, "both_red_ghosts", None)
@@ -4164,13 +4600,7 @@ class App(tk.Tk):
         threading.Thread(target=go, daemon=True).start()
 
     def capture_ghost_cfg(self, botdiff):
-        chars = dict(self.GHOST_CHARS)
-        rows = []
-        for c, d in zip(self.ghost_char_w, self.ghost_diff_w):
-            key = chars.get(c.get(), "mary")
-            if key == "random":
-                key = random.choice([k for _, k in self.GHOST_CHARS if k != "random"])
-            rows.append((key, d.get() if d.get() in DIFFICULTIES else botdiff))
+        rows = self.ghost_launch_rows(botdiff)      # (17 Dec: the ghosts picked by name, the Chief limit)
         self.ghost_force = None                                     # (your own hosted game: the Weapons choice on the Ghosts tab)
         return (bool(self.ghost_on.get()), max(1, min(MAX_GHOSTS, int(self.ghost_count.get()))), botdiff, rows, bool(self.ghost_wpn.get()), bool(self.ghost_swim_snd.get()))
 
@@ -4337,11 +4767,15 @@ class App(tk.Tk):
             return
         char = getattr(self, "play_char", None)
         try:
-            game = subprocess.Popen(join_command(char, getattr(self, "screen_value", None), getattr(self, "play_horde", False)),
+            own_ = getattr(self, "play_horde", False) and getattr(getattr(self, "tools", None), "own_screen", lambda: False)()
+            game = subprocess.Popen(join_command(char, None if own_ else getattr(self, "screen_value", None), getattr(self, "play_horde", False)),
                                     cwd=str(GAME_DIR))
         except OSError as e:
             self.say(f"could not start your game: {e}")
             return
+        if getattr(self, "play_horde", False):        # (18 Dec: the player's own renderer / window settings come back after)
+            try: self.tools.settings_guard(game)
+            except Exception: pass
         t_start = time.time()
         if char and getattr(self, "play_autojoin", False) and (HERE / "autojoin.py").exists():   # Survival: the Survivors team is picked for you
             venv_python = HERE / ".venv" / "Scripts" / "python.exe"

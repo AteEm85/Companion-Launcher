@@ -70,7 +70,36 @@ def _call(method, path, body=None):
         return e.code, r
     except (urllib.error.URLError, OSError, ValueError) as e:
         _log(f"{method} {path} failed: {e}")
-        return 0, {"error": str(e)}
+        got = _curl(method, url, data)            # (18 Dec: a new player's PC kept failing to pick a Lobby name)
+        return got if got else (0, {"error": str(e)})
+
+
+def _curl(method, url, data):
+    """the same call through Windows' own curl.exe (Windows' certificates and proxy settings: Python's own HTTPS fails on some
+    PCs, e.g. behind antivirus web scanning), or None when that fails too"""
+    if os.name != "nt": return None
+    import subprocess, tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".json"); os.close(fd)
+    try:
+        cmd = ["curl.exe", "-s", "-X", method, "--max-time", str(TIMEOUT + 7), "-A", "outlaws-bots", "-H", "content-type: application/json",
+               "-o", tmp, "-w", "%{http_code}", url]
+        if data is not None:
+            cmd[1:1] = ["--data-binary", "@-"]
+        r = subprocess.run(cmd, input=data or b"", capture_output=True, creationflags=0x08000000)
+        code = int((r.stdout or b"0").decode(errors="replace").strip() or 0)
+        if r.returncode != 0 or not code:
+            _log(f"curl.exe {method} {url.split('/', 3)[-1]}: exit {r.returncode} {r.stderr.decode(errors='replace')[:150]}")
+            return None
+        try: body = json.loads(Path(tmp).read_text(encoding="utf-8") or "{}")
+        except ValueError: body = {"error": f"server answered {code}"}
+        _log(f"curl.exe {method} {url.split('/', 3)[-1]} -> {code}")
+        return code, body
+    except (OSError, ValueError) as e:
+        _log(f"curl.exe failed: {e}")
+        return None
+    finally:
+        try: os.remove(tmp)
+        except OSError: pass
 
 
 def claim(player):
@@ -233,6 +262,53 @@ def ladder_player(name):
     return r if st == 200 and isinstance(r, dict) else None
 
 
+def ladder_proof(player, challenge_id, path):
+    """(16 Dec) the score-screen picture of a ladder match (state/ladder_proof.jpg/.png) to the server: the admin and the
+    moderators can look at it; players can't. (Not through _ladder_post: its log line would hold the whole picture.)"""
+    import base64
+    if not configured(): return False, {"error": "the rankings server isn't set up on this PC"}
+    try: data = Path(path).read_bytes()
+    except OSError as e: return False, {"error": str(e)}
+    mime = "image/jpeg" if str(path).lower().endswith(".jpg") else "image/png"
+    st, r = _call("POST", "/ladder/proof", {"player": player, "key": key_for(player), "id": challenge_id,
+                                             "image": base64.b64encode(data).decode(), "mime": mime})
+    _log(f"/ladder/proof {player} #{challenge_id} ({len(data) // 1024} KB) -> {st} {r}")
+    return st == 200, r
+
+
+def tourneys():
+    """(16 Dec) tournaments: {now, tourneys: [the list], live: [every tournament being set up, open or running, in full]}; None
+    when the server can't be reached"""
+    if not configured(): return None
+    st, r = _call("GET", "/tourney")
+    return r if st == 200 and isinstance(r, dict) else None
+
+
+def tourney_get(tid):
+    """one tournament in full, or None"""
+    if not configured(): return None
+    st, r = _call("GET", f"/tourney/{int(tid)}")
+    return (r or {}).get("tourney") if st == 200 else None
+
+
+def tourney_post(path, player, **body):
+    """(ok, answer) for /tourney/join, leave, team, invite, map, report and admin, under this PC's key for the name"""
+    return _ladder_post(path, player, **body)
+
+
+def tourney_proof(player, tid, match, game, path):
+    """a tournament game's score-screen picture to the server (the admin and moderators see it)"""
+    import base64
+    if not configured(): return False, {"error": "the rankings server isn't set up on this PC"}
+    try: data = Path(path).read_bytes()
+    except OSError as e: return False, {"error": str(e)}
+    mime = "image/jpeg" if str(path).lower().endswith(".jpg") else "image/png"
+    st, r = _call("POST", "/tourney/proof", {"player": player, "key": key_for(player), "id": int(tid), "match": match, "game": int(game),
+                                               "image": base64.b64encode(data).decode(), "mime": mime})
+    _log(f"/tourney/proof {player} {tid}/{match}/{game} ({len(data) // 1024} KB) -> {st} {r}")
+    return st == 200, r
+
+
 def ladder_staff(player, action, **extra):
     """(15 Dec) the admin window: set_maps {maps}, remove / restore {name} and add_mod / remove_mod {name} (the last four the
     owner only)"""
@@ -255,3 +331,58 @@ def ladder_my_issues(player):
 def ladder_veto(player, map_key):
     """(15 Dec) your map veto: nobody can challenge you on it ("" = none)"""
     return _ladder_post("/ladder/veto", player, map=map_key or "")
+
+
+# ---- the Lobby (17 Dec, relay/lobby.js) ---------------------------------------------------------------------------------
+def map_send(player, meta, data):
+    """(23 Dec, the user) a map zip sent in for approval: (ok, answer). The zip is the body; the name, key and details go in
+    headers (urlencoded JSON for the details)"""
+    if not configured() or not key_for(player):
+        return False, {"error": "no key for that name on this PC: open the Lobby once first"}
+    url = cfg()["url"].rstrip("/") + "/maps/submit"
+    req = urllib.request.Request(url, data=data, method="POST", headers={
+        "content-type": "application/zip", "user-agent": "outlaws-bots", "x-player": player, "x-key": key_for(player),
+        "x-meta": urllib.parse.quote(json.dumps(meta))})
+    try:
+        with urllib.request.urlopen(req, timeout=1800) as r:
+            return True, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try: r = json.loads(e.read().decode() or "{}")
+        except ValueError: r = {"error": str(e)}
+        _log(f"/maps/submit -> {e.code} {r.get('error', '')}")
+        return False, r
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        _log(f"/maps/submit failed: {e}")
+        return False, {"error": f"couldn't reach the server: {e}"}
+
+
+def map_zip(player, sub_id):
+    """a waiting map's zip for the approver's "Try it": (bytes, None) or (None, why)"""
+    if not configured() or not key_for(player): return None, "no key for that name on this PC"
+    url = cfg()["url"].rstrip("/") + "/maps/get"
+    req = urllib.request.Request(url, data=json.dumps({"player": player, "key": key_for(player), "id": sub_id}).encode(), method="POST",
+                                 headers={"content-type": "application/json", "user-agent": "outlaws-bots"})
+    try:
+        with urllib.request.urlopen(req, timeout=1800) as r:
+            return r.read(), None
+    except urllib.error.HTTPError as e:
+        try: why = json.loads(e.read().decode() or "{}").get("error", str(e))
+        except ValueError: why = str(e)
+        return None, why
+    except (urllib.error.URLError, OSError) as e:
+        return None, f"couldn't reach the server: {e}"
+
+
+def lobby_name_free(name):
+    """(True/False, message) is that name free to claim? (None when the server can't be reached)"""
+    st, r = _call("GET", "/lobby/name?n=" + urllib.parse.quote(name))
+    return (r.get("free") if st == 200 else None), r.get("error", "")
+
+
+def lobby_post(path, player, **body):
+    """(ok, answer) for a /lobby/... call under this PC's key for that name (never claims: the Lobby's name screen does that)"""
+    if not configured() or not key_for(player):
+        return False, {"error": "no key for that name on this PC"}
+    st, r = _call("POST", path, dict(body, player=player, key=key_for(player)))
+    if st != 200: _log(f"{path} {player} -> {st} {r}")
+    return st == 200, r
