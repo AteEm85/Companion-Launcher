@@ -6,7 +6,7 @@ This version is a normal folder instead of one .exe file. Windows Security began
 INSTALL
  1. Right-click the zip > Properties > tick "Unblock" if it's there > OK.
  2. Right-click the zip > Extract All. Put the "Outlaws Companion" folder anywhere you like, such as Documents.
-    Not in Program Files, and don't run it from inside the zip.
+    Not in Program Files or on another computer's shared folder, and don't run it from inside the zip.
  3. Open the folder and double-click "Start Companion.cmd".
     If Windows asks whether you want to open it, check that you got the zip from WaRRioR or from
     github.com/AteEm85/companion-launcher, then choose Run (or More info > Run anyway).

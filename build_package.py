@@ -14,14 +14,16 @@ modserver onlinerank prestige_data ranked relay relay_backfill sbview spvpatch t
 DATA = ["companion.ico", "teamcolors_game.zip"]
 SKIP = {"test", "tests", "idlelib", "turtledemo", "ensurepip", "site-packages", "pydoc_data", "lib2to3", "__pycache__", "demos", "tzdata", "nmake", "tix8.4.3", "venv", "msilib"}
 CMD = """@echo off
-cd /d "%~dp0"
-if not exist "python\\pythonw.exe" goto missing
-if not exist "app\\companion_app.py" goto missing
-start "" "python\\pythonw.exe" -I "app\\companion_app.py"
+rem (whole paths, no "cd": Windows' command window can't work inside a network folder)
+if not exist "%~dp0python\\pythonw.exe" goto missing
+if not exist "%~dp0app\\companion_app.py" goto missing
+start "" "%~dp0python\\pythonw.exe" -I "%~dp0app\\companion_app.py"
 exit /b 0
 :missing
-echo Some of the Companion's files aren't here.
+echo Some of the Companion's files aren't here:
+echo   %~dp0
 echo If you opened this from inside the zip: right-click the zip, choose Extract All, and start it from the new folder.
+echo If you did extract it, your antivirus may have removed a file: download the zip and extract it again.
 pause
 """
 
