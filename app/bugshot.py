@@ -20,7 +20,7 @@ import time
 import zlib
 from pathlib import Path
 
-HERE = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+HERE = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(getattr(sys, "outlaws_app", None) or Path(__file__).resolve().parent)
 FOLDER = HERE / "screenshots"
 HOTKEY = "Ctrl+Alt+PgDn"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)

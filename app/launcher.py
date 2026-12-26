@@ -28,6 +28,8 @@ except Exception:
 # (companion_app.py, the Companion's start: it finds the game and its bot toolkit first, then sets BOT_HOME).
 COMPANION = os.environ.get("OUTLAWS_COMPANION") == "1" or "--companion" in sys.argv or \
     (getattr(sys, "frozen", False) and "companion" in Path(sys.executable).stem.lower())
+APP_FOLDER = getattr(sys, "outlaws_app", None)          # (26 Dec) the Companion as a plain folder (companion_app.py), or None
+BUILT = bool(getattr(sys, "frozen", False) or APP_FOLDER)
 # The folder with botctl.py: BOT_HOME (the Companion: <game>\botctl), else next to the .exe when frozen, else next to this file.
 HERE = Path(os.environ["BOT_HOME"]).resolve() if os.environ.get("BOT_HOME") else \
     Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -508,7 +510,7 @@ def venv_py(wait=0.0):
         time.sleep(1.0)
     if v.exists():
         return str(v)
-    if not getattr(sys, "frozen", False):
+    if not BUILT:
         return sys.executable
     import shutil
     return shutil.which("python") or shutil.which("py") or "python"
@@ -1596,10 +1598,10 @@ class App(tk.Tk):
         """rotation.py next to the bots: it waits for the host's match, then moves everyone from map to map."""
         venv_python = HERE / ".venv" / "Scripts" / "python.exe"
         for _ in range(300):                       # bots.cmd may still be making the venv (first run)
-            if venv_python.exists() or not getattr(sys, "frozen", False) or self.cancel:
+            if venv_python.exists() or not BUILT or self.cancel:
                 break
             time.sleep(1)
-        if getattr(sys, "frozen", False) and not venv_python.exists():
+        if BUILT and not venv_python.exists():
             self.say("map rotation: the bots' Python (.venv) was never made, so nothing could start. Run bots.cmd in the botctl "
                      "folder once by hand and read what it says (usually: Python is not installed or not on PATH).")
             if getattr(self, "auto_note", None): self.auto_note("no .venv: run bots.cmd once by hand to see why it fails")
@@ -5077,6 +5079,8 @@ def startup_set(on):
         return
     if getattr(sys, "frozen", False):
         run = subprocess.list2cmdline([sys.executable, AUTO_ONLINE_ARG])
+    elif APP_FOLDER:
+        run = subprocess.list2cmdline([sys.executable, "-I", os.path.join(APP_FOLDER, "app", "companion_app.py"), AUTO_ONLINE_ARG])
     else:
         venv = HERE / ".venv" / "Scripts" / "pythonw.exe"
         run = subprocess.list2cmdline([str(venv if venv.exists() else Path(sys.executable).with_name("pythonw.exe")),

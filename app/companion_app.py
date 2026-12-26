@@ -8,7 +8,10 @@ This is its start (what OutlawsCompanion.exe runs, build_companion.cmd):
   4. then the launcher, with OUTLAWS_COMPANION=1 and BOT_HOME=<game>\\botctl.
 Also here: the Update button (a new OutlawsCompanion.exe from GitHub, swapped in, restarted) and, once the window is up,
 taking out any mods a closed game left behind. Its settings stay where the old Companion kept them
-(%APPDATA%\\OutlawsCompanion\\config.json)."""
+(%APPDATA%\\OutlawsCompanion\\config.json).
+(26 Dec, the user: Windows Security took the one-file .exe for a trojan) It also runs as a plain folder, "Outlaws Companion":
+python\\ (Python's own signed files, from python.org's installer), app\\ (these scripts), Start Companion.cmd. PACKAGE is that
+folder, or None for the .exe. Its updates are companion\\app.zip: only the scripts, so no program is ever replaced."""
 import hashlib
 import json
 import os
@@ -18,17 +21,24 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import zipfile
 
 APP = "Outlaws Companion"
-VERSION = 47                              # (the old Companion was 30; the launcher-faced one started at 40)
+VERSION = 48                              # (the old Companion was 30; the launcher-faced one started at 40)
 DATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "OutlawsCompanion")
 CONFIG = os.path.join(DATA, "config.json")
 REPO, BRANCH = "AteEm85/Companion-Launcher", "main"
 PY_URL = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe"
 GOG_ID = "1207659142"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+PACKAGE = os.path.dirname(APP_DIR) if not getattr(sys, "frozen", False) and \
+    os.path.exists(os.path.join(os.path.dirname(APP_DIR), "python", "runtime.txt")) else None
+if PACKAGE:
+    sys.outlaws_app = PACKAGE                              # (launcher.py, bugshot.py: this is the finished app, not its source)
+    if APP_DIR not in sys.path: sys.path.insert(0, APP_DIR)
 TOOLKIT_DIRS = ("zombie", "sounds", "christmas", "christmas/music", "netre")
 
 
@@ -210,6 +220,31 @@ def friend_toolkit(dest, say):
     return False
 
 
+def package_cmd():
+    return [os.path.join(PACKAGE, "python", "pythonw.exe"), "-I", os.path.join(APP_DIR, "companion_app.py")]
+
+
+def shortcut(where):
+    """an "Outlaws Companion" shortcut with the app's own icon, in a folder or on the "Desktop". True: it's there"""
+    q = lambda s: "'" + s.replace("'", "''") + "'"
+    exe, *args = package_cmd()
+    to = "[Environment]::GetFolderPath('Desktop')" if where == "Desktop" else q(where)
+    ps = (f"$l = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ({to}) 'Outlaws Companion.lnk')); $l.TargetPath = {q(exe)}; "
+          f"$l.Arguments = {q(subprocess.list2cmdline(args))}; $l.WorkingDirectory = {q(PACKAGE)}; "
+          f"$l.IconLocation = {q(os.path.join(APP_DIR, 'companion.ico'))}; $l.Save()")
+    try:
+        return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, timeout=60, creationflags=NO_WINDOW).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def restart_package():
+    """this app again, from its shortcut (so the taskbar shows it as the same one)"""
+    link = os.path.join(PACKAGE, "Outlaws Companion.lnk")
+    if os.path.exists(link): os.startfile(link)
+    else: subprocess.Popen(package_cmd(), cwd=PACKAGE)
+
+
 class Setup:
     """The first start on a PC: a small window that says what is happening while the game folder, the toolkit and Python
     are sorted out. ok -> the toolkit folder to run the launcher on."""
@@ -301,6 +336,11 @@ class Setup:
                 else:
                     self.say("Python 3 is still missing: the Companion opens, but bots and ghosts need Python (python.org).")
                     time.sleep(3)
+            if PACKAGE and self.cfg.get("app_folder") != PACKAGE:      # (the first start of the folder app, or it was moved)
+                shortcut(PACKAGE)
+                if self.cfg.get("desktop_link") or self.ask(lambda: messagebox.askyesno(APP, "Put an Outlaws Companion shortcut on your Desktop?")):
+                    self.cfg["desktop_link"] = shortcut("Desktop")
+                self.cfg["app_folder"] = PACKAGE; save(self.cfg)
             self.tk_dir = tk_dir
         except Exception as e:
             self.err = str(e); log(f"setup: {e}")
@@ -390,9 +430,79 @@ def vtext(n):
     return "%d.%02d" % divmod(int(n), 100)
 
 
+def put_scripts(data):
+    """an update of the folder app: app.zip's files in place of the ones in app\\, all of them or none"""
+    import io
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+    if "companion_app.py" not in files or any("/" in n or "\\" in n or n.startswith(".") for n in files):
+        raise RuntimeError("the download isn't a Companion update")
+    for n, b in files.items():
+        if n.endswith(".py"): compile(b, n, "exec", dont_inherit=True)
+    old, new = {}, []
+    try:
+        for n, b in files.items():
+            p = os.path.join(APP_DIR, n)
+            if os.path.exists(p):
+                with open(p, "rb") as f: old[n] = f.read()
+                if old[n] == b: continue
+            with open(p + ".new", "wb") as f: f.write(b)
+            os.replace(p + ".new", p); new.append(n)
+    except OSError:
+        for n in new:                                      # (back as it was)
+            p = os.path.join(APP_DIR, n)
+            if n in old:
+                with open(p, "wb") as f: f.write(old[n])
+            else: os.remove(p)
+        raise
+    return new
+
+
+def update_package(app):
+    """the Update button of the folder app: companion\\app.txt is "<version> <sha256 of app.zip> <the Python it needs>" """
+    cfg = load()
+    win = UpdateWindow(app)
+    def work():
+        try:
+            commit = gh_commit(cfg)
+            try: num, sha, needs = gh(cfg, "companion/app.txt", 30, commit=commit).read().decode().split()[:3]
+            except urllib.error.HTTPError as e:
+                if e.code != 404: raise
+                win.done(f"This is a test version ({vtext(VERSION)}): there are no updates for it yet."); return
+            if int(num) <= VERSION:
+                win.done(f"The Companion is up to date (version {vtext(VERSION)})."); return
+            with open(os.path.join(PACKAGE, "python", "runtime.txt")) as f: have = int(f.read().split()[0])
+            if int(needs) > have:
+                win.done(f"Version {vtext(num)} needs a fresh download of the whole Companion this time: get it from github.com/{REPO}."); return
+            if game_running():
+                win.done(f"Version {vtext(num)} is ready: close the game first, then press Update again."); return
+            win.say(f"Downloading version {vtext(num)}...")
+            got = []
+            with gh(cfg, "companion/app.zip", 120, commit=commit) as r:
+                total = int(r.headers.get("Content-Length") or 0)
+                while True:
+                    if win.cancelled: return
+                    chunk = r.read(64 * 1024)
+                    if not chunk: break
+                    got.append(chunk); win.progress(sum(map(len, got)), total)
+            data = b"".join(got)
+            win.say("Checking the download...")
+            if hashlib.sha256(data).hexdigest() != sha.lower():
+                win.done("The download was damaged; nothing changed. Try again."); return
+            if win.cancelled: return
+            put_scripts(data); log(f"updated to {num}")
+            win.done(f"Version {vtext(num)} is ready: the Companion restarts into it now...", ok=True)
+            app.after(1500, lambda: (restart_package(), app.destroy()))
+        except Exception as e:
+            log(f"update: {e}")
+            if not win.cancelled: win.done(f"The update didn't work: {e}. Nothing changed; try again.")
+    threading.Thread(target=work, daemon=True).start()
+
+
 def update(app):
     """the Update button: a newer OutlawsCompanion.exe on GitHub (companion\\version.txt: "<version> <sha256>") is downloaded,
     checked, swapped in once this copy has closed, and started. A window shows how far it is (24 Dec)."""
+    if PACKAGE: return update_package(app)
     cfg = load()
     win = UpdateWindow(app)
     def work():
@@ -461,7 +571,7 @@ def after_start(app):
             if os.path.exists(py) and os.path.exists(os.path.join(here, "companionhost.py")):
                 subprocess.Popen([py, os.path.join(here, "companionhost.py"), "--cleanup"], cwd=here, creationflags=NO_WINDOW)
         try:
-            num = int(gh(load(), "companion/version.txt", 20).read().decode().split()[0])
+            num = int(gh(load(), "companion/app.txt" if PACKAGE else "companion/version.txt", 20).read().decode().split()[0])
             if num > VERSION:
                 app.after(0, lambda: [b.configure(text="Update available") for b in getattr(app, "upd_btns", [])
                                       if str(b.cget("text")) == "Update Launcher"])
@@ -489,4 +599,13 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main() or 0)
+    try:
+        sys.exit(main() or 0)
+    except Exception:                                      # (there's no console: say why, and keep it in the log)
+        import traceback
+        why = traceback.format_exc(); log(why)
+        try:
+            from tkinter import messagebox
+            messagebox.showerror(APP, "The Companion couldn't start.\n\n" + why.strip().splitlines()[-1] + f"\n\nSee {os.path.join(DATA, 'companion_log.txt')}")
+        except Exception: pass
+        sys.exit(1)
