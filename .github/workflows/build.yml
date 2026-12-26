@@ -3,6 +3,7 @@
 # (26 Dec) It ships as a plain folder now, not as one .exe (Windows Security took that for a trojan): every push that changes the
 # companion packs python.org's own signed Python with the scripts (build_package.py) and publishes in companion/:
 #   OutlawsCompanion.zip  the whole app, for a first download
+#   package.txt           its version, sha256 and size (the old .exe's switch reads it: botctl/newapp.py)
 #   app.zip, app.txt      what the app's Update Launcher button fetches: the scripts, and "<version> <sha256> <the Python they need>"
 # companion/OutlawsCompanion.exe and version.txt stay as they were at v0.47, the last .exe; nothing builds them any more.
 name: Build Outlaws Companion
@@ -54,9 +55,9 @@ jobs:
       - name: Publish
         shell: pwsh
         run: |
-          Copy-Item dist\OutlawsCompanion.zip, dist\app.zip, dist\app.txt companion\ -Force
+          Copy-Item dist\OutlawsCompanion.zip, dist\package.txt, dist\app.zip, dist\app.txt companion\ -Force
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add app/companion_app.py companion/OutlawsCompanion.zip companion/app.zip companion/app.txt
+          git add app/companion_app.py companion/OutlawsCompanion.zip companion/package.txt companion/app.zip companion/app.txt
           git commit -m "Build Outlaws Companion $env:VERTXT [skip ci]"
           git push

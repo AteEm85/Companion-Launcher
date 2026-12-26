@@ -15,7 +15,13 @@ Keep the whole folder together. If you move it, start it once with *Start Compan
 
 ## Moving from the old OutlawsCompanion.exe
 Up to v0.47 the Companion was a single .exe. Windows Security began calling it a virus by mistake, so from v0.48 it's a normal
-folder with Python's own signed files and the app's scripts. The old app can't update itself to this one: download it once, as above.
+folder with Python's own signed files and the app's scripts.
+
+**If your old Companion (v0.40 or newer) still opens**, it can switch by itself: press **Update available**, then **Switch now**.
+It puts the new one in your game's `botctl` folder, makes a Desktop shortcut, starts it, and deletes the old .exe once the new
+one is running. If you had pinned the old one to your taskbar, unpin it and pin the new shortcut.
+
+**If Windows Security already blocked or removed it**, download the zip as above, then:
 
 1. Close the old Companion.
 2. Unpin it from your taskbar or Start menu.
@@ -31,8 +37,8 @@ SHA-256 and restarts.
 
 ## For developers
 A push to `main` that changes `app/` makes GitHub Actions (`.github/workflows/build.yml`) raise `VERSION` if you didn't, pack the
-app with python.org's Python 3.12 (`build_package.py`) and publish `companion/OutlawsCompanion.zip` (the whole app), `companion/app.zip`
-(an update) and `companion/app.txt` (`<version> <sha256 of app.zip> <the Python it needs>`).
+app with python.org's Python 3.12 (`build_package.py`) and publish `companion/OutlawsCompanion.zip` (the whole app), `companion/package.txt`
+(its version, SHA-256 and size: `newapp.py` in the toolkit switches old .exe copies to it), `companion/app.zip` (an update) and `companion/app.txt` (`<version> <sha256 of app.zip> <the Python it needs>`).
 By hand: `python build_package.py <Python 3.12 folder from python.org> dist`.
 `companion/OutlawsCompanion.exe` and `companion/version.txt` are v0.47, the last single-file version, and aren't built any more.
 

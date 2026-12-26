@@ -1,6 +1,7 @@
 """The Companion as a plain folder (26 Dec, the user: Windows Security took the one-file .exe for a trojan).
   python build_package.py <an unpacked or installed Python 3.12 from python.org> <out folder>
 -> OutlawsCompanion.zip  the whole app: Python's own signed files as they are, the scripts, Start Companion.cmd, the read-me
+   package.txt           "<version> <its sha256> <its size>", for the old .exe's switch to it (botctl\\newapp.py)
    app.zip, app.txt      an update: the scripts alone, and "<version> <sha256> <the Python they need>"
 Only what Python's installer put there goes in; every .exe, .dll and .pyd must carry a signature."""
 import hashlib, re, struct, sys, zipfile
@@ -62,6 +63,8 @@ def main(py, out):
             b = p.read_bytes()
             if p.suffix.lower() in (".exe", ".dll", ".pyd") and not signed(b): bad.append(n)
             z.writestr(top + "python/" + n, b)
+    whole = (out / "OutlawsCompanion.zip").read_bytes()
+    (out / "package.txt").write_text(f"{ver} {hashlib.sha256(whole).hexdigest()} {len(whole)}")
     print(shown, {p.name: p.stat().st_size for p in out.iterdir()}, "not signed:", bad or "none")
     return 1 if [b for b in bad] else 0
 

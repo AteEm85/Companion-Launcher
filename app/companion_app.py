@@ -26,7 +26,7 @@ import urllib.request
 import zipfile
 
 APP = "Outlaws Companion"
-VERSION = 49                              # (the old Companion was 30; the launcher-faced one started at 40)
+VERSION = 50                              # (the old Companion was 30; the launcher-faced one started at 40)
 DATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "OutlawsCompanion")
 CONFIG = os.path.join(DATA, "config.json")
 REPO, BRANCH = "AteEm85/Companion-Launcher", "main"
@@ -236,6 +236,60 @@ def shortcut(where):
         return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, timeout=60, creationflags=NO_WINDOW).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+# ---- (26 Dec, the user) taking over from the old one-file .exe: newapp.py starts this app with --replaces <the .exe> <its processes>
+#      <a file to write when ready>. The old app stays open until then; its .exe is deleted once this app's window is up.
+def replaces():
+    a = sys.argv
+    if not PACKAGE or "--replaces" not in a or len(a) < a.index("--replaces") + 4: return None
+    i = a.index("--replaces"); exe, pids, token = a[i + 1:i + 4]
+    sys.argv = a[:i] + a[i + 4:]
+    return exe, [int(p) for p in pids.split(",") if p.isdigit()], token
+
+
+def wait_gone(pids, seconds=40):
+    """until those processes have ended"""
+    end = time.time() + seconds
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32; k.OpenProcess.restype = ctypes.c_void_p
+        k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]; k.CloseHandle.argtypes = [ctypes.c_void_p]
+        for p in pids:
+            h = k.OpenProcess(0x00100000, False, p)          # (SYNCHRONIZE)
+            if h: k.WaitForSingleObject(h, max(0, int((end - time.time()) * 1000))); k.CloseHandle(h)
+    except Exception as e:
+        log(f"waiting for the old app: {e}"); time.sleep(5)
+
+
+def is_old_companion(exe):
+    """a one-file .exe (PyInstaller's mark near its end) with companion in its name: nothing else is ever deleted"""
+    try:
+        if not exe.lower().endswith(".exe") or "companion" not in os.path.basename(exe).lower(): return False
+        with open(exe, "rb") as f:
+            f.seek(max(0, os.path.getsize(exe) - 65536)); return b"MEI\014\013\012\013\016" in f.read()
+    except OSError:
+        return False
+
+
+def remove_old(exe, tries=45):
+    """the old .exe and the Desktop shortcuts to it. Still in use: again at the next start"""
+    cfg = load()
+    if os.path.exists(exe) and is_old_companion(exe):
+        for n in range(tries):
+            try: os.remove(exe); break
+            except FileNotFoundError: break
+            except OSError as e:
+                if n == tries - 1: log(f"the old app can't be deleted yet: {e}"); return False
+                time.sleep(2)
+        log(f"the old app is deleted: {exe}")
+        q = exe.replace("'", "''")
+        ps = ("$w = New-Object -ComObject WScript.Shell; Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | "
+              f"Where-Object {{ $w.CreateShortcut($_.FullName).TargetPath -eq '{q}' }} | Remove-Item -Force")
+        try: subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, timeout=60, creationflags=NO_WINDOW)
+        except (OSError, subprocess.SubprocessError): pass
+    cfg = load(); cfg.pop("old_exe", None); save(cfg)
+    return True
 
 
 def restart_package():
@@ -557,6 +611,8 @@ def update(app):
 def after_start(app):
     """once the window is up: mods a game left behind come out (the Companion's own journal, and the Horde / Christmas look),
     and the Update buttons say so when a new version is out"""
+    old = load().get("old_exe") if PACKAGE else None
+    if old: app.after(8000, lambda: threading.Thread(target=remove_old, args=(old,), daemon=True).start())      # (the window is up and stays up)
     def work():
         here = os.environ.get("BOT_HOME") or ""
         running = game_running()
@@ -582,6 +638,9 @@ def after_start(app):
 
 def main():
     cfg = load()
+    over = replaces()
+    if over:
+        cfg["desktop_link"] = True; cfg["app_folder"] = None   # (the shortcuts, without asking: the switch's window said so)
     s = Setup(cfg)
     if not s.tk_dir:
         try:
@@ -595,6 +654,12 @@ def main():
     os.environ["BOT_HOME"] = s.tk_dir
     log(f"starting on {s.tk_dir}")
     import launcher
+    if over:                                               # (everything loads: the old app may close now)
+        exe, pids, token = over
+        cfg = load(); cfg["old_exe"] = exe; save(cfg)
+        with open(token, "w") as f: f.write(str(os.getpid()))
+        log(f"taking over from {exe}")
+        wait_gone(pids)
     return launcher.main()
 
 
