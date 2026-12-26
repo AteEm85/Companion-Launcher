@@ -36,10 +36,12 @@ jobs:
         run: |
           # (25 Dec) the starter program is compiled here instead of using PyInstaller's ready-made one: many apps share that one,
           # malware included, and Windows Security began refusing the Companion's download
+          # (25 Dec) Frida stays out: this app never uses it (joining a team runs from botctl's own Python); only the old companion.py
+          # window did. Windows Security called the exe with it Trojan:Win32/Ulthar.A!ml
           $env:PYINSTALLER_COMPILE_BOOTLOADER = 1
-          python -m pip install --disable-pip-version-check --no-cache-dir --no-binary=pyinstaller pyinstaller frida==17.18.0
+          python -m pip install --disable-pip-version-check --no-cache-dir --no-binary=pyinstaller pyinstaller
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --icon app\companion.ico --collect-all frida --paths app --hidden-import launcher --hidden-import modserver --add-data "app\input_agent.js;." --add-data "app\teamcolors_game.zip;." --name OutlawsCompanion --distpath dist app\companion_app.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --icon app\companion.ico --exclude-module frida --paths app --hidden-import launcher --hidden-import modserver --add-data "app\teamcolors_game.zip;." --name OutlawsCompanion --distpath dist app\companion_app.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Publish
         shell: pwsh
