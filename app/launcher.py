@@ -3971,7 +3971,8 @@ class App(tk.Tk):
             return
         m = re.fullmatch(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", str(w.get("geometry") or ""))
         if m:
-            gw, gh, gx, gy = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+            # (Tk writes a window past the left or top edge as "+-13", which int() refuses: 25 Dec, a player's launcher wouldn't start)
+            gw, gh, gx, gy = (int(g.replace("+", "")) for g in m.groups())
             vx, vy, vw, vh = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
             if sys.platform == "win32":
                 try:
