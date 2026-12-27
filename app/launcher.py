@@ -733,10 +733,18 @@ class App(tk.Tk):
         self.header()
         try:                                               # the taskbar / title-bar icon
             from icon_data import ICON_B64
-            self.icon = tk.PhotoImage(data=ICON_B64)
+            self.icon = tk.PhotoImage(master=self, data=ICON_B64)      # (master: the Companion had a window before this one)
             self.iconphoto(True, self.icon)
         except Exception:
             pass
+        # (26 Dec, the user: "the companion app has the Python leaf symbol at the top left") it's no .exe with an icon of its own any
+        # more: its icon, for this window and every other one
+        if COMPANION:
+            def own_icon():
+                ico = str(Path(__file__).resolve().parent / "companion.ico")
+                try: self.iconbitmap(default=ico); self.iconbitmap(ico)
+                except Exception: pass
+            own_icon(); self.after(200, own_icon)       # (again once it's on screen: with a window before this one, only then does it take)
 
         # ---- the Play tab: the game, who plays in it, LAUNCH (13 Nov: one place to start a game with bots, ghosts or both).
         #      Advanced Options (folded away at first) holds each bot and each ghost; the tab scrolls when it is open. ----

@@ -26,7 +26,7 @@ import urllib.request
 import zipfile
 
 APP = "Outlaws Companion"
-VERSION = 50                              # (the old Companion was 30; the launcher-faced one started at 40)
+VERSION = 51                              # (the old Companion was 30; the launcher-faced one started at 40)
 DATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "OutlawsCompanion")
 CONFIG = os.path.join(DATA, "config.json")
 REPO, BRANCH = "AteEm85/Companion-Launcher", "main"
@@ -307,6 +307,8 @@ class Setup:
         from tkinter import ttk
         self.cfg, self.tk_dir, self.err = cfg, None, None
         self.root = tk.Tk(); self.root.title(APP); self.root.resizable(False, False)
+        try: self.root.iconbitmap(default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "companion.ico"))
+        except Exception: pass
         self.root.configure(bg="#f3e6c8")
         tk.Label(self.root, text="BOT LAUNCHER COMPANION", font=("Georgia", 20, "bold"), fg="#a8480f", bg="#f3e6c8").pack(padx=30, pady=(18, 4))
         self.msg = tk.StringVar(value="Getting ready...")
@@ -637,6 +639,9 @@ def after_start(app):
 
 
 def main():
+    try:                                                   # (the taskbar: an app of its own, not one more Python)
+        import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OutlawsCompanion")
+    except Exception: pass
     cfg = load()
     over = replaces()
     if over:
