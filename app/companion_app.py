@@ -26,7 +26,7 @@ import urllib.request
 import zipfile
 
 APP = "Outlaws Companion"
-VERSION = 51                              # (the old Companion was 30; the launcher-faced one started at 40)
+VERSION = 52                              # (the old Companion was 30; the launcher-faced one started at 40)
 DATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "OutlawsCompanion")
 CONFIG = os.path.join(DATA, "config.json")
 REPO, BRANCH = "AteEm85/Companion-Launcher", "main"
@@ -638,9 +638,24 @@ def after_start(app):
     threading.Thread(target=work, daemon=True).start()
 
 
+def from_shortcut():
+    """was this app started from a shortcut (on the desktop, or pinned to the taskbar)? Windows notes it in what it starts a program with"""
+    import ctypes
+    from ctypes import wintypes as wt
+    class Info(ctypes.Structure):
+        _fields_ = [("cb", wt.DWORD), ("a", wt.LPWSTR), ("b", wt.LPWSTR), ("title", wt.LPWSTR), ("x", wt.DWORD), ("y", wt.DWORD), ("w", wt.DWORD), ("h", wt.DWORD),
+                    ("cx", wt.DWORD), ("cy", wt.DWORD), ("fill", wt.DWORD), ("flags", wt.DWORD), ("show", wt.WORD), ("n", wt.WORD), ("more", ctypes.c_void_p),
+                    ("i", wt.HANDLE), ("o", wt.HANDLE), ("e", wt.HANDLE)]
+    i = Info(); i.cb = ctypes.sizeof(i); ctypes.windll.kernel32.GetStartupInfoW(ctypes.byref(i))
+    return bool(i.flags & 0x800)                           # (STARTF_TITLEISLINKNAME)
+
+
 def main():
-    try:                                                   # (the taskbar: an app of its own, not one more Python)
-        import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OutlawsCompanion")
+    # the taskbar: an app of its own, not one more Python. (26 Dec, the user: "when I open the Companion app by clicking the pinned
+    # icon does it open a different icon on taskbar?") Not when it comes from a shortcut: it belongs to that one's icon then
+    try:
+        if not from_shortcut():
+            import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OutlawsCompanion")
     except Exception: pass
     cfg = load()
     over = replaces()
